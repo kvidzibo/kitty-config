@@ -51,6 +51,14 @@ fc-cache -f ~/.local/share/fonts
 Restart Kitty after installing the font. Without it, half of the working
 indicator's frames show as missing-glyph boxes.
 
+For [Pinote](https://github.com/kvidzibo/pinote)'s field icons in Pi's footer,
+also link `pi/fonts/PinoteIcons.ttf` from a Pinote checkout, then run `fc-cache`
+again; `kitty.conf` maps its range:
+
+```bash
+ln -sfn /path/to/pinote/pi/fonts/PinoteIcons.ttf ~/.local/share/fonts/
+```
+
 Start Kitty with `~/.local/bin/persist_kitty_session` instead of `kitty` (the
 bare name works when `~/.local/bin` is on `PATH`), or pick **Kitty (persist)**
 in an application launcher; that entry needs `~/.local/bin` on `PATH`. The watchers and the
