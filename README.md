@@ -95,6 +95,7 @@ exist; Kitty logs a warning and opens one tab.
 | **Ctrl+Alt+T** | Move the focused pane to a new named tab |
 | **Ctrl+Alt+W** | Move the tab to a new OS window |
 | **Ctrl+Alt+R**, **Alt+Shift+R** | Rename the tab |
+| Move the pointer into a pane | Focus that pane without clicking |
 | **Alt+arrows/HJKL** | Focus the neighbouring pane; at the edge, switch tab |
 | **Ctrl+Alt+arrows** | Move the pane; at the edge, move the tab |
 | **Alt+I** | Pick an image path on screen and preview it in an overlay |
