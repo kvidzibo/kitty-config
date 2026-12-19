@@ -59,6 +59,16 @@ again; `kitty.conf` maps its range:
 ln -sfn /path/to/pinote/pi/fonts/PinoteIcons.ttf ~/.local/share/fonts/
 ```
 
+For [pi-review](https://github.com/kvidzibo/pi-review)'s larger review bubble,
+install its font and optional mapping together, then restart Kitty. Without the
+mapping, the bubble uses `Hack Nerd Font`.
+
+```bash
+cp /path/to/pi-review/fonts/PiReviewIcons.ttf ~/.local/share/fonts/
+fc-cache -f ~/.local/share/fonts
+cp /path/to/pi-review/fonts/pi-review.conf ~/.config/kitty/
+```
+
 Start Kitty with `~/.local/bin/persist_kitty_session` instead of `kitty` (the
 bare name works when `~/.local/bin` is on `PATH`), or pick **Kitty (persist)**
 in an application launcher; that entry needs `~/.local/bin` on `PATH`. The watchers and the
