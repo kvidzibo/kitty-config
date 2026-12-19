@@ -1,12 +1,45 @@
 import importlib.util
 from pathlib import Path
+import struct
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 class KittyTabScrollTests(unittest.TestCase):
+    def test_queued_presses_use_the_original_window_and_local_coordinates(self):
+        spec = importlib.util.spec_from_file_location(
+            "observer", Path(__file__).resolve().parents[1] / "scripts/kitty-tab-scroll.py",
+        )
+        observer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(observer)
+
+        def press(button, window, x, y, event_type=4):
+            # X11 core event: root coordinates differ from window coordinates under i3.
+            return struct.pack(
+                "=BBHIIIIhhhhHBB", event_type, button, 1, 42, 1, window, 0,
+                x + 300, y + 60, x, y, 0, 1, 0,
+            )
+
+        queued = b"".join([
+            press(5, 0x101, 500, 100),  # pane
+            press(4, 0x102, 50, 20),    # sidebar in another window
+            press(1, 0x102, 50, 20),    # left button
+            press(4, 0x102, 50, 20, event_type=0x84),  # SendEvent
+            press(4, 0x201, 50, 20),    # another client's window (grab)
+        ])
+        with patch.object(observer, "output", return_value="123") as output, \
+                patch.object(Path, "resolve", return_value=Path("/bin/kitty")):
+            observer.handle_events(queued, client=0x100, id_mask=0xF00)
+        remote = ("kitten", "@", "--to", "unix:@mykitty-123", "kitten", str(observer.KITTEN))
+        self.assertEqual(output.call_args_list, [
+            call("xdotool", "getwindowpid", "257"),
+            call(*remote, "257", "500", "100", "1"),
+            call("xdotool", "getwindowpid", "258"),
+            call(*remote, "258", "50", "20", "-1"),
+        ])
+
     def test_scroll_only_inside_the_visible_target_tab_bar(self):
         handler = ModuleType("kittens.tui.handler")
         handler.result_handler = lambda **kwargs: lambda fn: fn

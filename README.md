@@ -26,7 +26,7 @@ may break on other versions.
   `Hack Nerd Font` (larger tab status icons)
 - `fontconfig` (`fc-cache`) to install the bundled tab icon font
 - Previews: `glow`, `less` (with `--header`), ImageMagick (`magick`); `rsvg-convert` for SVG
-- Tab scrolling (X11 only): `xinput`, `xdotool`, `xwininfo`, `stdbuf`
+- Tab scrolling (X11 only): `xdotool`, `libX11`, `libXtst` and the X server's RECORD extension
 
 ## Install
 
@@ -171,8 +171,9 @@ Unread indicators are kept in memory and reset when Kitty reloads.
 
 `scripts/kitty-tab-scroll.py` switches tabs when the pointer is over the tab
 bar: wheel up for the previous tab, wheel down for the next, wrapping at either
-end. It observes input without grabbing it, so scrolling elsewhere is unchanged.
-Smooth touchpad scrolling is not guaranteed.
+end. It observes wheel presses without grabbing them. Each press uses the window
+and coordinates where it happened, so moving into the sidebar after a fast scroll
+in a pane won't switch tabs. Smooth touchpad scrolling is not guaranteed.
 
 ```bash
 kitty +launch ~/.config/kitty/scripts/kitty-tab-scroll.py   # Ctrl+C stops it
@@ -182,7 +183,8 @@ For i3 startup, link the snippet and restart i3 in place (`i3-msg restart`; a
 config reload does not run it). Your i3 config must load the
 directory with `include ~/.config/i3/config.d/*.conf`; otherwise copy the
 snippet's `exec_always` line into it. One observer runs per user and display, so
-repeated restarts do not start duplicates.
+repeated restarts do not start duplicates. After updating the script, stop the
+old observer before restarting i3, or log out and back in.
 
 ```bash
 mkdir -p ~/.config/i3/config.d
