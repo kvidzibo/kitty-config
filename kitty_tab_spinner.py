@@ -4,7 +4,7 @@ import re
 from time import monotonic
 from weakref import WeakKeyDictionary
 
-from kitty.fast_data_types import add_timer, get_boss, get_options
+from kitty.fast_data_types import add_timer, get_boss, get_options, wcswidth
 from kitty.progress import ProgressState
 
 # A pie that fills clockwise, then empties clockwise. Filling: Material Design
@@ -54,8 +54,10 @@ def draw_title(data):
         # Shorten a long tag so the time stays on the line, after the template's
         # leading space and the two-cell icon.
         room = data["max_title_length"] - 3 - (len(time) + 1 if time else 0)
-        if len(tag) > room:
-            tag = tag[:max(0, room - 1)] + "…"
+        if wcswidth(tag) > room:
+            while tag and wcswidth(tag) >= room:
+                tag = tag[:-1]
+            tag += "…"
     if time:
         fg = data["fmt"].fg
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592

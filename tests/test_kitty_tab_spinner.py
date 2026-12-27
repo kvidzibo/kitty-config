@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
+from unicodedata import east_asian_width
 import unittest
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ class IndicatorTest(unittest.TestCase):
         native = ModuleType("kitty.fast_data_types")
         native.get_boss = lambda: boss
         options = SimpleNamespace(tab_title_max_lines=3)
+        native.wcswidth = lambda text: sum(1 + (east_asian_width(c) == "W") for c in text)
         native.get_options = lambda: options
         native.add_timer = lambda *args: timers.append(args)
         progress = ModuleType("kitty.progress")
@@ -160,6 +162,8 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(module.draw_title(data), "  <dim>1h05m\nplain")
             data["title"] = "[peekaboo-party] fix"
             self.assertEqual(module.draw_title(data), "  [peekaboo-par… <dim>1h05m\nfix")
+            data["title"] = "[项目项目项目项目] fix"
+            self.assertEqual(module.draw_title(data), "  [项目项目项目… <dim>1h05m\nfix")
             # The top tab bar has a single line.
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
