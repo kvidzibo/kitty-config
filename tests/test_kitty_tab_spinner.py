@@ -23,7 +23,7 @@ class IndicatorTest(unittest.TestCase):
         timers = []
         native = ModuleType("kitty.fast_data_types")
         native.get_boss = lambda: boss
-        options = SimpleNamespace(tab_title_max_lines=3)
+        options = SimpleNamespace(tab_title_max_lines=1)
         native.wcswidth = lambda text: sum(1 + (east_asian_width(c) == "W") for c in text)
         native.get_options = lambda: options
         native.add_timer = lambda *args: timers.append(args)
@@ -37,73 +37,73 @@ class IndicatorTest(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", _7d8592="", tab="")
-        data = {"tab_id": 1, "title": "", "max_title_length": 23, "fmt": SimpleNamespace(fg=fg)}
+        data = {"tab_id": 1, "title": "", "max_title_length": 24, "fmt": SimpleNamespace(fg=fg)}
         with patch.object(module, "monotonic", return_value=10) as clock:
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             window.progress.state = progress.ProgressState.indeterminate
             # Eight frames a second, each followed by one space: the pie fills
             # (slices 1-8), empties (mirrored slices 7-1), then starts over.
             frames = [*range(0xF0A9E, 0xF0AA6), *range(0x100006, 0xFFFFF, -1), 0xF0A9E]
             for step, frame in enumerate(frames):
                 clock.return_value = 15 + step / 8
-                self.assertEqual(module.draw_title(data), chr(frame) + " ")
+                self.assertEqual(module.draw_status(data, tab), chr(frame) + " ")
             window.progress.state = None
-            self.assertEqual(module.draw_title(data), "\U000f0e1e ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             clock.return_value = 100
-            self.assertEqual(module.draw_title(data), "\U000f0e1e ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             manager.active_tab = tab
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             window.progress.state = progress.ProgressState.indeterminate
-            module.draw_title(data)
+            module.draw_status(data, tab)
             window.progress.state = None
-            self.assertEqual(module.draw_title(data), "\U000f0e1e ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             clock.return_value = 103
             timers[-1][0](1)
             self.assertEqual(dirty, [True])
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             # A new run must not be cleared by a previous completion timer.
             window.progress.state = progress.ProgressState.indeterminate
-            self.assertIn(module.draw_title(data)[0], module.FRAMES)
+            self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
             timers[-1][0](1)
-            self.assertIn(module.draw_title(data)[0], module.FRAMES)
+            self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
             # Codex's native title drives the same indicator without progress OSCs.
             window.progress.state = None
             manager.active_tab = None
             for frame in "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏":
                 window.title = f"codex {frame} Working | project"
-                self.assertIn(module.draw_title(data)[0], module.FRAMES)
+                self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
             window.title = "codex | Ready | project"
-            self.assertEqual(module.draw_title(data), "\U000f0e1e ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             manager.active_tab = tab
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             window.title = "other app ⠋ Working | project"
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             # Pinote PR status fills the idle slot; work wins, and PR status outranks unread completion.
             window.title = "shell"
             other = SimpleNamespace(progress=SimpleNamespace(state=None), title="shell",
                                     user_vars={"pinote_pr": "passing"})
             tab.append(other)
             fg._e06c75, fg._c678dd = "<red>", "<purple>"
-            self.assertEqual(module.draw_title(data), "\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f02a2 ")
             window.user_vars["pinote_pr"] = "failing"
-            self.assertEqual(module.draw_title(data), "<red>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<red>\U000f02a2 ")
             window.user_vars["pinote_pr"] = "bogus"
             other.user_vars["pinote_pr"] = "merged"
-            self.assertEqual(module.draw_title(data), "<purple>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<purple>\U000f02a2 ")
             window.progress.state = progress.ProgressState.indeterminate
-            self.assertIn(module.draw_title(data)[0], module.FRAMES)
+            self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
             window.progress.state = None
             manager.active_tab = None
-            self.assertEqual(module.draw_title(data), "<purple>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<purple>\U000f02a2 ")
             # The hidden unread check reappears once the PR status is gone, until the tab is visited.
             saved = dict(other.user_vars)
             other.user_vars.clear()
-            self.assertEqual(module.draw_title(data), "\U000f0e1e ")
+            self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             other.user_vars.update(saved)
             manager.active_tab = tab
-            self.assertEqual(module.draw_title(data), "<purple>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<purple>\U000f02a2 ")
             other.user_vars.clear()
-            self.assertEqual(module.draw_title(data), "  ")
+            self.assertEqual(module.draw_status(data, tab), "  ")
             other.user_vars.update(saved)
             # As a global watcher, only PR status changes redraw the tab bar.
             dirty.clear()
@@ -115,18 +115,18 @@ class IndicatorTest(unittest.TestCase):
             fg._e5c07b, fg._98c379 = "<amber>", "<green>"
             window.user_vars["pinote_pr"] = "passing"
             other.user_vars["pinote_pr"] = "pending"
-            self.assertEqual(module.draw_title(data), "<amber>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<amber>\U000f02a2 ")
             other.user_vars.clear()
-            self.assertEqual(module.draw_title(data), "<green>\U000f02a2 ")
+            self.assertEqual(module.draw_status(data, tab), "<green>\U000f02a2 ")
             # Grey without a current status or when closed; any coloured state outranks it.
             fg._5c6370 = "<grey>"
             fg._c678dd = "<purple>"
             window.user_vars["pinote_pr"] = "merged"
             for state in ("unknown", "closed"):
                 other.user_vars["pinote_pr"] = state
-                self.assertEqual(module.draw_title(data), "<purple>\U000f02a2 ")
+                self.assertEqual(module.draw_status(data, tab), "<purple>\U000f02a2 ")
                 del window.user_vars["pinote_pr"]
-                self.assertEqual(module.draw_title(data), "<grey>\U000f02a2 ")
+                self.assertEqual(module.draw_status(data, tab), "<grey>\U000f02a2 ")
                 window.user_vars["pinote_pr"] = "merged"
             # The tag and total working time share the icon's line.
             other.user_vars.clear()
@@ -134,40 +134,42 @@ class IndicatorTest(unittest.TestCase):
             fg._e5c07b, fg._7d8592, fg._98c379 = "<amber>", "<dim>", ""
             module.STATES.clear()
             module.WORKED.clear()
+            # The sidebar puts the tag first, and the time and icon at the right edge.
+            options.tab_title_max_lines = 3
             data["title"] = "plain"
-            self.assertEqual(module.draw_title(data), "  plain")
+            self.assertEqual(module.draw_title(data), "plain")
             data["title"] = "[kitty] fix tabs"
-            self.assertEqual(module.draw_title(data), "  [kitty]\nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]                 \nfix tabs")
             clock.return_value = 1000
             window.progress.state = progress.ProgressState.indeterminate
             other.progress.state = progress.ProgressState.indeterminate
             module.draw_title(data)
             clock.return_value = 1059
-            self.assertTrue(module.draw_title(data).endswith(" [kitty]\nfix tabs"))
+            self.assertRegex(module.draw_title(data), r"^\[kitty\] {15}<amber>[^ ] \nfix tabs$")
             clock.return_value = 1000 + 12 * 60
-            self.assertTrue(module.draw_title(data).endswith(" [kitty] <amber>12m\nfix tabs"))
+            self.assertRegex(module.draw_title(data), r"^\[kitty\] {11}<amber>12m <amber>[^ ] \nfix tabs$")
             window.progress.state = other.progress.state = None
             module.draw_title(data)
             # Idle time does not count; the next run adds to the total.
             clock.return_value = 5000
-            self.assertEqual(module.draw_title(data), "  [kitty] <dim>12m\nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]           <dim>12m   \nfix tabs")
             window.progress.state = progress.ProgressState.indeterminate
             module.draw_title(data)
             clock.return_value = 5000 + 53 * 60
             window.progress.state = None
             module.draw_title(data)
             clock.return_value = 9000
-            self.assertEqual(module.draw_title(data), "  [kitty] <dim>1h05m\nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]         <dim>1h05m   \nfix tabs")
             data["title"] = "plain"
-            self.assertEqual(module.draw_title(data), "  <dim>1h05m\nplain")
+            self.assertEqual(module.draw_title(data), "                <dim>1h05m   \nplain")
             data["title"] = "[peekaboo-party] fix"
-            self.assertEqual(module.draw_title(data), "  [peekaboo-par… <dim>1h05m\nfix")
+            self.assertEqual(module.draw_title(data), "[peekaboo-part… <dim>1h05m   \nfix")
             data["title"] = "[项目项目项目项目] fix"
-            self.assertEqual(module.draw_title(data), "  [项目项目项目… <dim>1h05m\nfix")
+            self.assertEqual(module.draw_title(data), "[项目项目项目…  <dim>1h05m   \nfix")
             # The top tab bar has a single line.
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
-            self.assertEqual(module.draw_title(data), "  [kitty] <dim>1h05m fix tabs")
+            self.assertEqual(module.draw_title(data), "   [kitty] <dim>1h05m fix tabs ")
 
 
 if __name__ == "__main__":

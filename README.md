@@ -153,7 +153,8 @@ commands find the preview helpers by name.
 
 ## Agent status indicator
 
-Each tab title starts with a fixed-width icon:
+Each tab shows a fixed-width icon, at the right edge of the sidebar or the start
+of a top-bar title:
 
 - An amber pie that fills clockwise, then empties clockwise, while an agent
   works: a pane reports indeterminate progress (OSC 9;4) or shows Codex's
@@ -165,8 +166,9 @@ Each tab title starts with a fixed-width icon:
   conflicts, amber for pending, green for passing, purple for merged, grey
   for closed or while there is no current status.
 
-A leading `[project]` tag and the total time agents have worked in the tab
-follow the icon, with the rest of the title below them in the sidebar. The time
+In the sidebar, a leading `[project]` tag starts the status line, the total
+time agents have worked in the tab sits left of the icon, and the rest of the
+title goes below. In the top bar they follow the icon on one line. The time
 counts while the pie shows, is amber while it runs and grey when it stops, and
 appears after the first minute.
 
