@@ -37,7 +37,7 @@ class IndicatorTest(unittest.TestCase):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
         fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", _7d8592="", tab="")
-        data = {"tab_id": 1, "title": "", "max_title_length": 24, "fmt": SimpleNamespace(fg=fg)}
+        data = {"tab_id": 1, "title": "", "max_title_length": 24, "fmt": SimpleNamespace(fg=fg, italic="<i>", noitalic="</i>")}
         with patch.object(module, "monotonic", return_value=10) as clock:
             self.assertEqual(module.draw_status(data, tab), "  ")
             window.progress.state = progress.ProgressState.indeterminate
@@ -144,32 +144,34 @@ class IndicatorTest(unittest.TestCase):
             window.progress.state = progress.ProgressState.indeterminate
             other.progress.state = progress.ProgressState.indeterminate
             module.draw_title(data)
-            clock.return_value = 1059
+            clock.return_value = 1000.9
             self.assertRegex(module.draw_title(data), r"^\[kitty\] {15}<amber>[^ ] \nfix tabs$")
-            clock.return_value = 1000 + 12 * 60
-            self.assertRegex(module.draw_title(data), r"^\[kitty\] {11}<amber>12m <amber>[^ ] \nfix tabs$")
+            clock.return_value = 1001
+            self.assertRegex(module.draw_title(data), r"^\[kitty\] {10}<amber><i>0:01</i> <amber>[^ ] \nfix tabs$")
+            clock.return_value = 1000 + 12 * 60 + 5
+            self.assertRegex(module.draw_title(data), r"^\[kitty\] {9}<amber><i>12:05</i> <amber>[^ ] \nfix tabs$")
             window.progress.state = other.progress.state = None
             module.draw_title(data)
             # Idle time does not count; the next run adds to the total.
             clock.return_value = 5000
-            self.assertEqual(module.draw_title(data), "[kitty]           <dim>12m   \nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]         <dim><i>12:05</i>   \nfix tabs")
             window.progress.state = progress.ProgressState.indeterminate
             module.draw_title(data)
             clock.return_value = 5000 + 53 * 60
             window.progress.state = None
             module.draw_title(data)
             clock.return_value = 9000
-            self.assertEqual(module.draw_title(data), "[kitty]         <dim>1h05m   \nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]       <dim><i>1:05:05</i>   \nfix tabs")
             data["title"] = "plain"
-            self.assertEqual(module.draw_title(data), "                <dim>1h05m   \nplain")
+            self.assertEqual(module.draw_title(data), "              <dim><i>1:05:05</i>   \nplain")
             data["title"] = "[peekaboo-party] fix"
-            self.assertEqual(module.draw_title(data), "[peekaboo-part… <dim>1h05m   \nfix")
+            self.assertEqual(module.draw_title(data), "[peekaboo-pa… <dim><i>1:05:05</i>   \nfix")
             data["title"] = "[项目项目项目项目] fix"
-            self.assertEqual(module.draw_title(data), "[项目项目项目…  <dim>1h05m   \nfix")
+            self.assertEqual(module.draw_title(data), "[项目项目项…  <dim><i>1:05:05</i>   \nfix")
             # The top tab bar has a single line.
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
-            self.assertEqual(module.draw_title(data), "   [kitty] <dim>1h05m fix tabs ")
+            self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
 
 
 if __name__ == "__main__":
