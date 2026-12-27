@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import runpy
 import sys
 from types import ModuleType, SimpleNamespace
 from unicodedata import east_asian_width
@@ -204,6 +205,65 @@ class IndicatorTest(unittest.TestCase):
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
             self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
+
+    def test_summary_follows_tab_status_across_reloads(self):
+        busy = object()
+        window = SimpleNamespace(progress=SimpleNamespace(state=busy), title="shell", user_vars={})
+        tab = Tab([window])
+        manager = SimpleNamespace(active_tab=None, dirty=0)
+        manager.mark_tab_bar_dirty = lambda: setattr(manager, "dirty", manager.dirty + 1)
+        tab.tab_manager_ref = lambda: manager
+        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager])
+        timers, drawn, loaded = [], [], {}
+        native = ModuleType("kitty.fast_data_types")
+        native.get_boss = lambda: boss
+        native.get_options = lambda: SimpleNamespace(tab_title_max_lines=3)
+        native.wcswidth = len
+        native.add_timer = lambda callback, *_: timers.append(callback)
+        progress = ModuleType("kitty.progress")
+        progress.ProgressState = SimpleNamespace(indeterminate=busy)
+        utils = ModuleType("kitty.utils")
+        utils.log_error = self.fail
+        colors = dict.fromkeys(("_e5c07b", "_98c379", "_7d8592", "tab"), "")
+        title = {"tab_id": 1, "title": "[kitty] fix", "max_title_length": 29,
+                 "fmt": SimpleNamespace(fg=SimpleNamespace(**colors), italic="", noitalic="")}
+
+        class TabBar:
+            screen = SimpleNamespace(lines=20, columns=30, draw=drawn.append,
+                                     cursor=SimpleNamespace(reset_display_attrs=lambda: None))
+            tab_extents = [SimpleNamespace(y=SimpleNamespace(end=1))]
+
+            def update_vertical(self, data):
+                drawn.clear()
+                loaded["draw_title"](title)
+                return "result"
+
+        tab_bar = ModuleType("kitty.tab_bar")
+        tab_bar.TabBar, tab_bar.as_rgb = TabBar, lambda color: color
+        original = TabBar.update_vertical
+        path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
+        with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.fast_data_types": native,
+                                      "kitty.progress": progress, "kitty.utils": utils,
+                                      "kitty.tab_bar": tab_bar}):
+            runpy.run_path(path, run_name="__kitty_watcher__")
+            self.assertIs(TabBar.update_vertical, original)
+
+            def counts():
+                self.assertEqual(TabBar().update_vertical([SimpleNamespace(tab_id=1)]), "result")
+                self.assertEqual(drawn[:2], ["─" * 30, "1 tab"])
+                return drawn[2:]
+
+            for load in (1, 2):  # The second one is a config reload.
+                loaded = runpy.run_path(path)
+                self.assertIs(TabBar.update_vertical.without_summary, original)
+                timers.pop()(1)
+                self.assertEqual(manager.dirty, load)
+                window.progress.state, manager.active_tab = busy, None
+                self.assertRegex(counts()[0], f"^[{loaded['FRAMES']}] 1$")
+                window.progress.state = None
+                self.assertEqual(counts(), ["\U000f0e1e 1"])
+                manager.active_tab = tab
+                self.assertEqual(counts(), [])
 
 
 if __name__ == "__main__":
