@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
+from unicodedata import east_asian_width
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,9 @@ class IndicatorTest(unittest.TestCase):
         timers = []
         native = ModuleType("kitty.fast_data_types")
         native.get_boss = lambda: boss
+        options = SimpleNamespace(tab_title_max_lines=3)
+        native.wcswidth = lambda text: sum(1 + (east_asian_width(c) == "W") for c in text)
+        native.get_options = lambda: options
         native.add_timer = lambda *args: timers.append(args)
         progress = ModuleType("kitty.progress")
         progress.ProgressState = SimpleNamespace(indeterminate=object())
@@ -32,8 +36,8 @@ class IndicatorTest(unittest.TestCase):
                 "indicator", Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-        fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", tab="")
-        data = {"tab_id": 1, "fmt": SimpleNamespace(fg=fg)}
+        fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", _7d8592="", tab="")
+        data = {"tab_id": 1, "title": "", "max_title_length": 23, "fmt": SimpleNamespace(fg=fg)}
         with patch.object(module, "monotonic", return_value=10) as clock:
             self.assertEqual(module.draw_title(data), "  ")
             window.progress.state = progress.ProgressState.indeterminate
@@ -124,6 +128,46 @@ class IndicatorTest(unittest.TestCase):
                 del window.user_vars["pinote_pr"]
                 self.assertEqual(module.draw_title(data), "<grey>\U000f02a2 ")
                 window.user_vars["pinote_pr"] = "merged"
+            # The tag and total working time share the icon's line.
+            other.user_vars.clear()
+            window.user_vars.clear()
+            fg._e5c07b, fg._7d8592, fg._98c379 = "<amber>", "<dim>", ""
+            module.STATES.clear()
+            module.WORKED.clear()
+            data["title"] = "plain"
+            self.assertEqual(module.draw_title(data), "  plain")
+            data["title"] = "[kitty] fix tabs"
+            self.assertEqual(module.draw_title(data), "  [kitty]\nfix tabs")
+            clock.return_value = 1000
+            window.progress.state = progress.ProgressState.indeterminate
+            other.progress.state = progress.ProgressState.indeterminate
+            module.draw_title(data)
+            clock.return_value = 1059
+            self.assertTrue(module.draw_title(data).endswith(" [kitty]\nfix tabs"))
+            clock.return_value = 1000 + 12 * 60
+            self.assertTrue(module.draw_title(data).endswith(" [kitty] <amber>12m\nfix tabs"))
+            window.progress.state = other.progress.state = None
+            module.draw_title(data)
+            # Idle time does not count; the next run adds to the total.
+            clock.return_value = 5000
+            self.assertEqual(module.draw_title(data), "  [kitty] <dim>12m\nfix tabs")
+            window.progress.state = progress.ProgressState.indeterminate
+            module.draw_title(data)
+            clock.return_value = 5000 + 53 * 60
+            window.progress.state = None
+            module.draw_title(data)
+            clock.return_value = 9000
+            self.assertEqual(module.draw_title(data), "  [kitty] <dim>1h05m\nfix tabs")
+            data["title"] = "plain"
+            self.assertEqual(module.draw_title(data), "  <dim>1h05m\nplain")
+            data["title"] = "[peekaboo-party] fix"
+            self.assertEqual(module.draw_title(data), "  [peekaboo-par… <dim>1h05m\nfix")
+            data["title"] = "[项目项目项目项目] fix"
+            self.assertEqual(module.draw_title(data), "  [项目项目项目… <dim>1h05m\nfix")
+            # The top tab bar has a single line.
+            options.tab_title_max_lines = 1
+            data["title"] = "[kitty] fix tabs"
+            self.assertEqual(module.draw_title(data), "  [kitty] <dim>1h05m fix tabs")
 
 
 if __name__ == "__main__":

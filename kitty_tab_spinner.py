@@ -1,10 +1,10 @@
-"""Fixed-width working/ready/PR-status indicator for Kitty's tab titles."""
+"""Status icon, project tag and agent working time for Kitty's tab titles."""
 
 import re
 from time import monotonic
 from weakref import WeakKeyDictionary
 
-from kitty.fast_data_types import add_timer, get_boss
+from kitty.fast_data_types import add_timer, get_boss, get_options, wcswidth
 from kitty.progress import ProgressState
 
 # A pie that fills clockwise, then empties clockwise. Filling: Material Design
@@ -16,6 +16,10 @@ FRAMES = "".join(map(chr, [*range(0xF0A9E, 0xF0AA6), *range(0x100006, 0xFFFFF, -
 CODEX_WORKING = re.compile(r"^codex [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working(?: \||$)")
 # Values: working, unread completion, or expiry time for an active completion.
 STATES = WeakKeyDictionary()
+# Finished working seconds, and when the current run started (None when idle).
+WORKED = WeakKeyDictionary()
+# A leading "[project]" tag, shown on the status line.
+TAG = re.compile(r"(\[[^\]]+\])\s*(.*)", re.DOTALL)
 # Pinote's `pinote_pr` user variable, most urgent first. One Nerd Font icon
 # (Material Design git logo); its colour tells the states apart.
 PR_ICON = "\U000f02a2"
@@ -33,15 +37,59 @@ PR_COLORS = {
 
 
 def draw_title(data):
+    """The whole title: status icon, tag and time, then the rest on its own line."""
+    title = data["title"]
     tab = get_boss().tab_for_id(data["tab_id"])
     if tab is None:
-        return "  "
+        return f"  {title}"
+    icon = draw_status(data, tab)
+    time = worked_time(tab)
+    match = TAG.fullmatch(title)
+    tag, rest = match.groups() if match else ("", title)
+    if not tag and not time:
+        return icon + title
+    # Only the sidebar allows several lines.
+    multiline = get_options().tab_title_max_lines > 1
+    if multiline and tag:
+        # Shorten a long tag so the time stays on the line, after the template's
+        # leading space and the two-cell icon.
+        room = data["max_title_length"] - 3 - (len(time) + 1 if time else 0)
+        if wcswidth(tag) > room:
+            while tag and wcswidth(tag) >= room:
+                tag = tag[:-1]
+            tag += "…"
+    if time:
+        fg = data["fmt"].fg
+        color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
+        time = f"{color}{time}{fg.tab}"
+    head = icon + " ".join(filter(None, (tag, time)))
+    return head + ("\n" if multiline else " ") + rest if rest else head
+
+
+def worked_time(tab):
+    """Total working time as 12m or 1h24m; empty under a minute."""
+    total, started = WORKED.get(tab, (0, None))
+    if started is not None:
+        total += monotonic() - started
+    hours, minutes = divmod(int(total // 60), 60)
+    if hours:
+        return f"{hours}h{minutes:02}m"
+    return f"{minutes}m" if minutes else ""
+
+
+def draw_status(data, tab):
+    """Update the tab's state; return its fixed-width icon."""
     manager = tab.tab_manager_ref()
     active = manager is not None and manager.active_tab is tab
     busy = any(window.progress.state is ProgressState.indeterminate
                or CODEX_WORKING.match(window.title) for window in tab)
     previous = STATES.get(tab)
     now = monotonic()
+    total, started = WORKED.get(tab, (0, None))
+    if busy and started is None:
+        WORKED[tab] = total, now
+    elif not busy and started is not None:
+        WORKED[tab] = total + now - started, None
     if busy:
         STATES[tab] = "working"
         symbol = FRAMES[int(now * 8) % len(FRAMES)]

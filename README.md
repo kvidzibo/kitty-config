@@ -14,7 +14,7 @@ may break on other versions.
 - `persist_kitty_session` — launcher that saves and restores the tab layout
 - `kitty_persist.desktop` — application menu entry for the launcher
 - `new_named_tab.py`, `detach_named_tab.py`, `focus_or_tab.py`, `move_or_tab.py` — kittens
-- `kitty_tab_spinner.py` — working/ready indicator, installed as `tab_bar.py`
+- `kitty_tab_spinner.py` — tab titles with agent status and working time, installed as `tab_bar.py`
 - `fonts/KittyTabPie.ttf` — extra icons for that indicator; `fonts/build_tab_pie.py` rebuilds it
 - `kitty/session_watcher.py`, `kitty/new_tab_title_watcher.py` — watchers loaded by the launcher
 - `scripts/` — preview helpers, link kittens, tab scrolling, Thunar helper
@@ -122,7 +122,7 @@ bars, left/right for top and bottom bars.
 
 `kitty.conf` includes `tabs-left.conf` (sidebar) or `tabs-top.conf`. Change the
 `include` line and restart Kitty to switch. In the sidebar, `tab_title_max_length`
-also sets its width. Left and right tab bars need Kitty 0.48+; two-line titles
+also sets its width. Left and right tab bars need Kitty 0.48+; multi-line titles
 need a newer release (verified on 0.51.1).
 
 ## Links and previews
@@ -153,7 +153,7 @@ commands find the preview helpers by name.
 
 ## Agent status indicator
 
-Each tab title has a fixed-width prefix:
+Each tab title starts with a fixed-width icon:
 
 - An amber pie that fills clockwise, then empties clockwise, while an agent
   works: a pane reports indeterminate progress (OSC 9;4) or shows Codex's
@@ -165,6 +165,11 @@ Each tab title has a fixed-width prefix:
   conflicts, amber for pending, green for passing, purple for merged, grey
   for closed or while there is no current status.
 
+A leading `[project]` tag and the total time agents have worked in the tab
+follow the icon, with the rest of the title below them in the sidebar. The time
+counts while the pie shows, is amber while it runs and grey when it stops, and
+appears after the first minute.
+
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:
 
@@ -175,7 +180,7 @@ notification_method = "bel"
 notification_condition = "always"
 ```
 
-Unread indicators are kept in memory and reset when Kitty reloads.
+Unread indicators and working times are kept in memory and reset when Kitty reloads.
 
 ## Mouse-wheel tab switching (X11)
 
