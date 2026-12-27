@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import runpy
 import sys
 from types import ModuleType, SimpleNamespace
 from unicodedata import east_asian_width
@@ -128,6 +129,38 @@ class IndicatorTest(unittest.TestCase):
                 del window.user_vars["pinote_pr"]
                 self.assertEqual(module.draw_status(data, tab), "<grey>\U000f02a2 ")
                 window.user_vars["pinote_pr"] = "merged"
+            # The summary counts tabs by icon; idle tabs count only towards the total.
+            tabs = [Tab() for _ in range(5)]
+            working, done = module.SUMMARY[:2]
+            merged = (module.PR_ICON, "_c678dd")
+            module.ICONS.update(zip(tabs, (merged, working, done, working)))
+            parts = [(*working, "2"), (*done, "1"), (*merged, "1")]
+            self.assertEqual(module.summary_parts(tabs, 30), ("5 tabs", parts, 2))
+            self.assertEqual(module.summary_parts(tabs, 20), ("5", parts, 1))
+            self.assertEqual(module.summary_parts(tabs, 9), ("5", parts[:2], 1))
+            self.assertEqual(module.summary_parts(tabs[4:], 30), ("1 tab", [], 2))
+            # It is drawn only when the tabs leave the last rows free.
+            module.get_boss = lambda: SimpleNamespace(tab_for_id=tabs.__getitem__)
+            drawn = []
+            cursor = SimpleNamespace(reset_display_attrs=lambda: None)
+            screen = SimpleNamespace(lines=20, columns=30, cursor=cursor,
+                                     draw=lambda text: drawn.append((cursor.x, cursor.y, text)))
+            items = [SimpleNamespace(tab_id=i) for i in range(5)]
+            tab_bar = ModuleType("kitty.tab_bar")
+            tab_bar.as_rgb = lambda color: color
+            with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.tab_bar": tab_bar}):
+                def draw(end, shown=5):
+                    drawn.clear()
+                    extents = [SimpleNamespace(y=SimpleNamespace(end=end))] * shown
+                    module.draw_summary(SimpleNamespace(screen=screen, tab_extents=extents), items)
+                    return list(drawn)
+                pie = module.frame(module.FRAMES, clock.return_value)
+                self.assertEqual(draw(16), [
+                    (0, 18, "─" * 30), (0, 19, "5 tabs"), (17, 19, f"{pie} 2"),
+                    (22, 19, "\U000f0e1e 1"), (27, 19, "\U000f02a2 1")])
+                self.assertEqual(draw(17), [])
+                self.assertEqual(draw(10, shown=4), [])
+            module.get_boss = lambda: boss
             # The tag and total working time share the icon's line.
             other.user_vars.clear()
             window.user_vars.clear()
@@ -172,6 +205,65 @@ class IndicatorTest(unittest.TestCase):
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
             self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
+
+    def test_summary_follows_tab_status_across_reloads(self):
+        busy = object()
+        window = SimpleNamespace(progress=SimpleNamespace(state=busy), title="shell", user_vars={})
+        tab = Tab([window])
+        manager = SimpleNamespace(active_tab=None, dirty=0)
+        manager.mark_tab_bar_dirty = lambda: setattr(manager, "dirty", manager.dirty + 1)
+        tab.tab_manager_ref = lambda: manager
+        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager])
+        timers, drawn, loaded = [], [], {}
+        native = ModuleType("kitty.fast_data_types")
+        native.get_boss = lambda: boss
+        native.get_options = lambda: SimpleNamespace(tab_title_max_lines=3)
+        native.wcswidth = len
+        native.add_timer = lambda callback, *_: timers.append(callback)
+        progress = ModuleType("kitty.progress")
+        progress.ProgressState = SimpleNamespace(indeterminate=busy)
+        utils = ModuleType("kitty.utils")
+        utils.log_error = self.fail
+        colors = dict.fromkeys(("_e5c07b", "_98c379", "_7d8592", "tab"), "")
+        title = {"tab_id": 1, "title": "[kitty] fix", "max_title_length": 29,
+                 "fmt": SimpleNamespace(fg=SimpleNamespace(**colors), italic="", noitalic="")}
+
+        class TabBar:
+            screen = SimpleNamespace(lines=20, columns=30, draw=drawn.append,
+                                     cursor=SimpleNamespace(reset_display_attrs=lambda: None))
+            tab_extents = [SimpleNamespace(y=SimpleNamespace(end=1))]
+
+            def update_vertical(self, data):
+                drawn.clear()
+                loaded["draw_title"](title)
+                return "result"
+
+        tab_bar = ModuleType("kitty.tab_bar")
+        tab_bar.TabBar, tab_bar.as_rgb = TabBar, lambda color: color
+        original = TabBar.update_vertical
+        path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
+        with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.fast_data_types": native,
+                                      "kitty.progress": progress, "kitty.utils": utils,
+                                      "kitty.tab_bar": tab_bar}):
+            runpy.run_path(path, run_name="__kitty_watcher__")
+            self.assertIs(TabBar.update_vertical, original)
+
+            def counts():
+                self.assertEqual(TabBar().update_vertical([SimpleNamespace(tab_id=1)]), "result")
+                self.assertEqual(drawn[:2], ["─" * 30, "1 tab"])
+                return drawn[2:]
+
+            for load in (1, 2):  # The second one is a config reload.
+                loaded = runpy.run_path(path)
+                self.assertIs(TabBar.update_vertical.without_summary, original)
+                timers.pop()(1)
+                self.assertEqual(manager.dirty, load)
+                window.progress.state, manager.active_tab = busy, None
+                self.assertRegex(counts()[0], f"^[{loaded['FRAMES']}] 1$")
+                window.progress.state = None
+                self.assertEqual(counts(), ["\U000f0e1e 1"])
+                manager.active_tab = tab
+                self.assertEqual(counts(), [])
 
 
 if __name__ == "__main__":

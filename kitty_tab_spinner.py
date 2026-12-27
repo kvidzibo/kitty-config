@@ -1,5 +1,7 @@
-"""Status icon, project tag and agent working time for Kitty's tab titles."""
+"""Status icons, project tags and working times for Kitty's tabs, and their summary."""
 
+from collections import Counter
+from functools import wraps
 import re
 from time import monotonic
 from weakref import WeakKeyDictionary
@@ -34,6 +36,11 @@ PR_COLORS = {
     "unknown": "_5c6370",
     "closed": "_5c6370",
 }
+# Each tab's current icon as (frames, colour); idle tabs have none.
+ICONS = WeakKeyDictionary()
+# The summary's order; statuses that look the same are counted together.
+SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
+           *((PR_ICON, color) for color in dict.fromkeys(PR_COLORS.values()))]
 
 
 def draw_title(data):
@@ -98,7 +105,7 @@ def draw_status(data, tab):
         WORKED[tab] = total + now - started, None
     if busy:
         STATES[tab] = "working"
-        symbol = FRAMES[int(now * 8) % len(FRAMES)]
+        symbol = FRAMES
         color = "_e5c07b"
     else:
         if previous == "working":
@@ -126,12 +133,91 @@ def draw_status(data, tab):
         if status is not None:
             symbol, color = PR_ICON, PR_COLORS[status]
         elif state is None:
+            ICONS.pop(tab, None)
             return "  "
         else:
             symbol = DONE_ICON
             color = "_98c379"
+    ICONS[tab] = symbol, color
     fg = data["fmt"].fg
-    return f"{getattr(fg, color)}{symbol}{fg.tab} "
+    return f"{getattr(fg, color)}{frame(symbol, now)}{fg.tab} "
+
+
+def frame(symbol, now):
+    """The current frame of an animated icon; other icons have a single one."""
+    return symbol[int(now * 8) % len(symbol)]
+
+
+def summary_parts(tabs, columns):
+    """The tab count, then (icon, colour, count) per status and the gap between them."""
+    counts = Counter(ICONS[tab] for tab in tabs if tab in ICONS)
+    parts = [(*icon, str(counts[icon])) for icon in SUMMARY if counts[icon]]
+    total = len(tabs)
+    # A narrow sidebar first loses the word and spacing, then the last statuses.
+    while True:
+        for label, gap in ((f"{total} tab{'s' * (total != 1)}", 2), (str(total), 1)):
+            if len(label) + sum(gap + 2 + len(count) for *_, count in parts) <= columns:
+                return label, parts, gap
+        if not parts:
+            return str(total)[:columns], parts, gap
+        parts.pop()
+
+
+def draw_summary(bar, data):
+    """Draw the summary on the sidebar's last two rows, if the tabs leave them free."""
+    from kitty.tab_bar import as_rgb
+
+    screen, extents = bar.screen, bar.tab_extents
+    # Also keep a blank row below the last tab.
+    if not extents or len(extents) < len(data) or extents[-1].y.end >= screen.lines - 3:
+        return
+    boss = get_boss()
+    tabs = [tab for item in data if (tab := boss.tab_for_id(item.tab_id)) is not None]
+    label, parts, gap = summary_parts(tabs, screen.columns)
+    cursor = screen.cursor
+
+    def draw(x, y, color, text):
+        cursor.x, cursor.y, cursor.fg = x, y, as_rgb(color)
+        screen.draw(text)
+
+    cursor.reset_display_attrs()
+    draw(0, screen.lines - 2, 0x444B57, "─" * screen.columns)
+    draw(0, screen.lines - 1, 0xE6E6E6, label)
+    x = screen.columns - sum(gap + 2 + len(count) for *_, count in parts)
+    now = monotonic()
+    for symbol, color, count in parts:
+        x += gap
+        draw(x, screen.lines - 1, int(color[1:], 16), f"{frame(symbol, now)} {count}")
+        x += 2 + len(count)
+    cursor.reset_display_attrs()
+
+
+def install_summary():
+    """Kitty has no sidebar footer: draw one after it draws the tabs."""
+    from kitty.tab_bar import TabBar
+    from kitty.utils import log_error
+
+    # A config reload runs this file again; replace the previous wrapper.
+    original = getattr(TabBar.update_vertical, "without_summary", TabBar.update_vertical)
+
+    @wraps(original)
+    def update_vertical(self, data):
+        result = original(self, data)
+        try:
+            draw_summary(self, data)
+        except Exception as error:
+            log_error(f"Failed to draw the tab summary: {error}")
+        return result
+
+    update_vertical.without_summary = original
+    TabBar.update_vertical = update_vertical
+
+    # Kitty loads this file in the middle of a draw, which the wrapper misses.
+    def redraw(_timer_id):
+        for manager in get_boss().all_tab_managers:
+            manager.mark_tab_bar_dirty()
+
+    add_timer(redraw, 0, False)
 
 
 def on_set_user_var(boss, window, data):
@@ -140,3 +226,8 @@ def on_set_user_var(boss, window, data):
         tab = window.tabref()
         if tab is not None:
             tab.mark_tab_bar_dirty()
+
+
+# Kitty also loads this file as a watcher, whose copy never sees the tabs' icons.
+if __name__ == "<run_path>":
+    install_summary()
