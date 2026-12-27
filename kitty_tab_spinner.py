@@ -37,33 +37,35 @@ PR_COLORS = {
 
 
 def draw_title(data):
-    """The whole title: status icon, tag and time, then the rest on its own line."""
+    """The whole title: project tag, working time and status icon, then the rest."""
     title = data["title"]
+    # Only the sidebar allows several lines.
+    sidebar = get_options().tab_title_max_lines > 1
     tab = get_boss().tab_for_id(data["tab_id"])
     if tab is None:
-        return f"  {title}"
+        return title if sidebar else f"   {title} "
     icon = draw_status(data, tab)
     time = worked_time(tab)
     match = TAG.fullmatch(title)
     tag, rest = match.groups() if match else ("", title)
-    if not tag and not time:
-        return icon + title
-    # Only the sidebar allows several lines.
-    multiline = get_options().tab_title_max_lines > 1
-    if multiline and tag:
-        # Shorten a long tag so the time stays on the line, after the template's
-        # leading space and the two-cell icon.
-        room = data["max_title_length"] - 3 - (len(time) + 1 if time else 0)
-        if wcswidth(tag) > room:
-            while tag and wcswidth(tag) >= room:
-                tag = tag[:-1]
-            tag += "…"
+    width = wcswidth(time)
     if time:
         fg = data["fmt"].fg
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
         time = f"{color}{time}{fg.tab}"
-    head = icon + " ".join(filter(None, (tag, time)))
-    return head + ("\n" if multiline else " ") + rest if rest else head
+    if not sidebar:
+        return f" {icon}{' '.join(filter(None, (tag, time, rest)))} "
+    if not tag and not time and not icon.strip():
+        return title
+    # The tag starts the line; the time and the two-cell icon end it. Shorten a
+    # long tag so they stay on the line.
+    room = data["max_title_length"] - 3 - (width + 1 if time else 0)
+    if wcswidth(tag) > room:
+        while tag and wcswidth(tag) >= room:
+            tag = tag[:-1]
+        tag += "…"
+    status = tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "") + icon
+    return f"{status}\n{rest}" if rest else status
 
 
 def worked_time(tab):
