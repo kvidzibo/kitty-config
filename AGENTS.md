@@ -14,7 +14,7 @@
 ## After a merge
 
 - Always pull `main` in the main checkout (`git pull --ff-only`), then reload the
-  running Kitty: `kitten @ --to unix:@mykitty load-config`. The live config is
-  symlinked to that checkout.
+  running Kitty: `kitten @ load-config`. The live config is symlinked to that
+  checkout.
 - A reload does not apply watcher or `allow_remote_control` changes. For those,
   tell the user to restart Kitty.
