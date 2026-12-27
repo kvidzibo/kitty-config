@@ -50,9 +50,10 @@ def draw_title(data):
     tag, rest = match.groups() if match else ("", title)
     width = wcswidth(time)
     if time:
-        fg = data["fmt"].fg
+        fmt = data["fmt"]
+        fg = fmt.fg
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
-        time = f"{color}{time}{fg.tab}"
+        time = f"{color}{fmt.italic}{time}{fmt.noitalic}{fg.tab}"
     if not sidebar:
         return f" {icon}{' '.join(filter(None, (tag, time, rest)))} "
     if not tag and not time and not icon.strip():
@@ -69,14 +70,17 @@ def draw_title(data):
 
 
 def worked_time(tab):
-    """Total working time as 12m or 1h24m; empty under a minute."""
+    """Total working time as 0:01, 12:05 or 1:24:05; empty under a second."""
     total, started = WORKED.get(tab, (0, None))
     if started is not None:
         total += monotonic() - started
-    hours, minutes = divmod(int(total // 60), 60)
+    if total < 1:
+        return ""
+    minutes, seconds = divmod(int(total), 60)
+    hours, minutes = divmod(minutes, 60)
     if hours:
-        return f"{hours}h{minutes:02}m"
-    return f"{minutes}m" if minutes else ""
+        return f"{hours}:{minutes:02}:{seconds:02}"
+    return f"{minutes}:{seconds:02}"
 
 
 def draw_status(data, tab):

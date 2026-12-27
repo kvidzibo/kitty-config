@@ -169,8 +169,9 @@ of a top-bar title:
 In the sidebar, a leading `[project]` tag starts the status line, the total
 time agents have worked in the tab sits left of the icon, and the rest of the
 title goes below. In the top bar they follow the icon on one line. The time
-counts while the pie shows, is amber while it runs and grey when it stops, and
-appears after the first minute.
+counts while the pie shows, in italics as `0:01`, `12:05` or `1:24:05`, amber
+while it runs and grey when it stops. It refreshes when Kitty redraws the tab
+bar, about once a second while Pi works.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:
