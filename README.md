@@ -173,6 +173,11 @@ counts while the pie shows, in italics as `0:01`, `12:05` or `1:24:05`, amber
 while it runs and grey when it stops. It refreshes when Kitty redraws the tab
 bar, about once a second while Pi works.
 
+The sidebar's last line counts your open tabs, then the tabs showing each icon.
+Tabs without an icon count only towards the total. The summary hides when the
+tabs need its space. Kitty has no sidebar footer, so `kitty_tab_spinner.py`
+wraps its internal `TabBar.update_vertical`, which a Kitty update may break.
+
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:
 

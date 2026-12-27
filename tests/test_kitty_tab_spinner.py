@@ -128,6 +128,38 @@ class IndicatorTest(unittest.TestCase):
                 del window.user_vars["pinote_pr"]
                 self.assertEqual(module.draw_status(data, tab), "<grey>\U000f02a2 ")
                 window.user_vars["pinote_pr"] = "merged"
+            # The summary counts tabs by icon; idle tabs count only towards the total.
+            tabs = [Tab() for _ in range(5)]
+            working, done = module.SUMMARY[:2]
+            merged = (module.PR_ICON, "_c678dd")
+            module.ICONS.update(zip(tabs, (merged, working, done, working)))
+            parts = [(*working, "2"), (*done, "1"), (*merged, "1")]
+            self.assertEqual(module.summary_parts(tabs, 30), ("5 tabs", parts, 2))
+            self.assertEqual(module.summary_parts(tabs, 20), ("5", parts, 1))
+            self.assertEqual(module.summary_parts(tabs, 9), ("5", parts[:2], 1))
+            self.assertEqual(module.summary_parts(tabs[4:], 30), ("1 tab", [], 2))
+            # It is drawn only when the tabs leave the last rows free.
+            module.get_boss = lambda: SimpleNamespace(tab_for_id=tabs.__getitem__)
+            drawn = []
+            cursor = SimpleNamespace(reset_display_attrs=lambda: None)
+            screen = SimpleNamespace(lines=20, columns=30, cursor=cursor,
+                                     draw=lambda text: drawn.append((cursor.x, cursor.y, text)))
+            items = [SimpleNamespace(tab_id=i) for i in range(5)]
+            tab_bar = ModuleType("kitty.tab_bar")
+            tab_bar.as_rgb = lambda color: color
+            with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.tab_bar": tab_bar}):
+                def draw(end, shown=5):
+                    drawn.clear()
+                    extents = [SimpleNamespace(y=SimpleNamespace(end=end))] * shown
+                    module.draw_summary(SimpleNamespace(screen=screen, tab_extents=extents), items)
+                    return list(drawn)
+                pie = module.frame(module.FRAMES, clock.return_value)
+                self.assertEqual(draw(16), [
+                    (0, 18, "─" * 30), (0, 19, "5 tabs"), (17, 19, f"{pie} 2"),
+                    (22, 19, "\U000f0e1e 1"), (27, 19, "\U000f02a2 1")])
+                self.assertEqual(draw(17), [])
+                self.assertEqual(draw(10, shown=4), [])
+            module.get_boss = lambda: boss
             # The tag and total working time share the icon's line.
             other.user_vars.clear()
             window.user_vars.clear()
