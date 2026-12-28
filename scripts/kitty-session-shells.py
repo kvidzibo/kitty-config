@@ -10,12 +10,15 @@ AI_DIRECTORY = "/home/tomas/AI"
 
 def sanitize(text: str) -> str:
     lines = []
-    title = None
+    tabs = 0
+    ai_tab = False
     for line in text.splitlines():
         if line.startswith("new_tab"):
-            title = line.removeprefix("new_tab").strip()
-        elif title == AI_TITLE and line.startswith("cd "):
-            # Restore this tab in its own directory, wherever its shell went.
+            tabs += 1
+            # Only the first tab: one detached to another window is ordinary.
+            ai_tab = tabs == 1 and line.removeprefix("new_tab").strip() == AI_TITLE
+        elif ai_tab and line.startswith("cd "):
+            # Restore this tab in its own directory, wherever its shells went.
             line = f"cd {AI_DIRECTORY}"
         if line.split(maxsplit=1)[:1] == ["launch"]:
             tokens = shlex.split(line)
@@ -27,7 +30,8 @@ def sanitize(text: str) -> str:
                     data = json.loads(token.partition("=")[2])
                     kept.append("kitty-unserialize-data=" + json.dumps({"id": data["id"]}))
                 elif token.startswith("--cwd="):
-                    kept.append(token)
+                    if not ai_tab:
+                        kept.append(token)
                 elif token.startswith("--type="):
                     if token.partition("=")[2] in ("overlay", "overlay-main"):
                         kept.append(token)

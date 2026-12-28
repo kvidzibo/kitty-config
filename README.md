@@ -100,9 +100,10 @@ exist; Kitty logs a warning and opens one tab.
 
 The main (first) OS window always starts with an `[AI]` tab in `/home/tomas/AI`. If you
 close, rename or move it, Kitty reopens it, or restores its name and place. Closing
-it when no other tab is left closes the window. After a restart it opens in that
-directory again, even if its shell had moved elsewhere. Change `AI_TITLE` and
-`AI_DIRECTORY` in `scripts/kitty-session-shells.py` for another name or directory.
+it when no other tab is left closes the window. Snapshots save all its panes in that
+directory, even if their shells moved elsewhere. Change `AI_TITLE` and `AI_DIRECTORY`
+in `scripts/kitty-session-shells.py` for another name or directory; an already saved
+tab moves to a new directory on the second restart.
 
 ## Keys
 
