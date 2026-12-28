@@ -16,7 +16,8 @@ may break on other versions.
 - `new_named_tab.py`, `detach_named_tab.py`, `focus_or_tab.py`, `move_or_tab.py` — kittens
 - `kitty_tab_spinner.py` — tab titles with agent status and working time, installed as `tab_bar.py`
 - `fonts/KittyTabPie.ttf` — extra icons for that indicator; `fonts/build_tab_pie.py` rebuilds it
-- `kitty/session_watcher.py`, `kitty/new_tab_title_watcher.py` — watchers loaded by the launcher
+- `kitty/session_watcher.py`, `kitty/new_tab_title_watcher.py`, `kitty/ai_tab_watcher.py` — watchers
+  loaded by the launcher
 - `scripts/` — preview helpers, link kittens, tab scrolling, Thunar helper
 
 ## Requirements
@@ -94,6 +95,15 @@ exist; Kitty logs a warning and opens one tab.
 - Directory updates on command completion need Kitty shell integration.
 - Closing the last pane keeps the last nonempty snapshot. Crashes and forced
   kills cannot trigger a final save.
+
+## AI tab
+
+The main (first) OS window always starts with an `[AI]` tab in `/home/tomas/AI`. If you
+close, rename or move it, Kitty reopens it, or restores its name and place. Closing
+it when no other tab is left closes the window. Snapshots save all its panes in that
+directory, even if their shells moved elsewhere. Change `AI_TITLE` and `AI_DIRECTORY`
+in `scripts/kitty-session-shells.py` for another name or directory; an already saved
+tab moves to a new directory on the second restart.
 
 ## Keys
 
