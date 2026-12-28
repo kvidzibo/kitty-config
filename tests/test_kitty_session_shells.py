@@ -57,7 +57,7 @@ class KittySessionShellsTests(unittest.TestCase):
         others = "new_tab other\ncd /tmp\nlaunch --cwd=/usr\nnew_os_window\nnew_tab [AI]\ncd /tmp\nlaunch\n"
         self.assertEqual(
             kitty_session_shells.sanitize("new_tab [AI]\ncd /tmp\nlaunch\nlaunch --cwd=/usr\n" + others),
-            f"new_tab [AI]\ncd {kitty_session_shells.AI_DIRECTORY}\nlaunch\nlaunch\n" + others,
+            f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\nlaunch\n" + others,
         )
 
 
