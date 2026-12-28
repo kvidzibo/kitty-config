@@ -52,6 +52,13 @@ class KittySessionShellsTests(unittest.TestCase):
         self.assertEqual(metadata["id"], 2)
         self.assertNotIn("cmd_at_shell_startup", metadata)
 
+    def test_ai_tab_restores_in_its_own_directory(self):
+        session = "new_tab [AI]\ncd /tmp\nlaunch\nnew_tab other\ncd /tmp\nlaunch\n"
+        self.assertEqual(
+            kitty_session_shells.sanitize(session),
+            "new_tab [AI]\ncd /home/tomas/AI\nlaunch\nnew_tab other\ncd /tmp\nlaunch\n",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

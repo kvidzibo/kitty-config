@@ -3,10 +3,20 @@ import json
 import shlex
 import sys
 
+# The permanent first tab, see kitty/ai_tab_watcher.py.
+AI_TITLE = "[AI]"
+AI_DIRECTORY = "/home/tomas/AI"
+
 
 def sanitize(text: str) -> str:
     lines = []
+    title = None
     for line in text.splitlines():
+        if line.startswith("new_tab"):
+            title = line.removeprefix("new_tab").strip()
+        elif title == AI_TITLE and line.startswith("cd "):
+            # Restore this tab in its own directory, wherever its shell went.
+            line = f"cd {AI_DIRECTORY}"
         if line.split(maxsplit=1)[:1] == ["launch"]:
             tokens = shlex.split(line)
             kept = ["launch"]

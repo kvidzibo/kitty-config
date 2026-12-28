@@ -38,7 +38,7 @@ if [ "${1:-}" = --save-loop ]; then
   save_loop "$2"
   exit
 fi
-kitty -o "watcher=$ROOT/kitty/new_tab_title_watcher.py" -o "watcher=$ROOT/kitty_tab_spinner.py" --watcher "$ROOT/kitty/session_watcher.py" &
+kitty -o "watcher=$ROOT/kitty/ai_tab_watcher.py" -o "watcher=$ROOT/kitty/new_tab_title_watcher.py" -o "watcher=$ROOT/kitty_tab_spinner.py" --watcher "$ROOT/kitty/session_watcher.py" &
 KPID=$!
 bash "$ROOT/persist_kitty_session" --save-loop "$KPID" &
 LOOP=$!
