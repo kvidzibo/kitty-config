@@ -1,11 +1,12 @@
 """Remove executable launches and environment overrides from Kitty snapshots."""
 import json
+import os
 import shlex
 import sys
 
 # The permanent first tab, see kitty/ai_tab_watcher.py.
 AI_TITLE = "[AI]"
-AI_DIRECTORY = "/home/tomas/AI"
+AI_DIRECTORY = os.path.expanduser("~/AI")
 
 
 def sanitize(text: str) -> str:

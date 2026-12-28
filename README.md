@@ -98,7 +98,7 @@ exist; Kitty logs a warning and opens one tab.
 
 ## AI tab
 
-The main (first) OS window always starts with an `[AI]` tab in `/home/tomas/AI`. If you
+The main (first) OS window always starts with an `[AI]` tab in `~/AI`. If you
 close, rename or move it, Kitty reopens it, or restores its name and place. Closing
 it when no other tab is left closes the window. Snapshots save all its panes in that
 directory, even if their shells moved elsewhere. Change `AI_TITLE` and `AI_DIRECTORY`

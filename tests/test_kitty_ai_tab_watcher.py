@@ -64,7 +64,7 @@ class KittyAiTabWatcherTests(unittest.TestCase):
         active = manager.active_tab
         self.update((1, manager))
         self.assertEqual(manager.names, ["[AI]", "one", "two"])
-        self.assertEqual(manager.tabs[0].cwd, "/home/tomas/AI")
+        self.assertEqual(manager.tabs[0].cwd, self.watcher.DIRECTORY)
         self.assertIs(manager.active_tab, active)
 
         ai = manager.tabs.pop(0)
