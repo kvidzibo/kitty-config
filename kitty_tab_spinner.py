@@ -22,6 +22,8 @@ STATES = WeakKeyDictionary()
 WORKED = WeakKeyDictionary()
 # A leading "[project]" tag, shown on the status line.
 TAG = re.compile(r"(\[[^\]]+\])\s*(.*)", re.DOTALL)
+# A `pinote_task` value; any program can set it, so keep it short enough to fit.
+TASK = re.compile(r"[0-9]{1,7}")
 # Pinote's `pinote_pr` user variable, most urgent first. One Nerd Font icon
 # (Material Design git logo); its colour tells the states apart.
 PR_ICON = "\U000f02a2"
@@ -87,7 +89,7 @@ def task_id(tab):
     """The Pinote task as #123, the focused pane's first; empty without one."""
     for window in sorted(tab, key=lambda window: window is not tab.active_window):
         task = window.user_vars.get("pinote_task") or ""
-        if task.isdecimal():
+        if TASK.fullmatch(task):
             return f"#{task}"
     return ""
 

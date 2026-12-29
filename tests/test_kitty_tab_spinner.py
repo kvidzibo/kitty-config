@@ -210,7 +210,7 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
             # A Pinote task ID follows the tag, the focused pane's first.
             other.user_vars["pinote_task"] = "42"
-            window.user_vars["pinote_task"] = "bogus"
+            window.user_vars["pinote_task"] = "1" * 19
             self.assertEqual(module.draw_title(data), "   [kitty] <dim>#42 <dim><i>1:05:05</i> fix tabs ")
             window.user_vars["pinote_task"] = "7"
             tab.active_window = other
