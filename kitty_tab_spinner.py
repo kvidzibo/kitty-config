@@ -262,12 +262,13 @@ def toggle_settings(manager):
     if window is None:
         return
     boss = get_boss()
-    if "kitty_settings" in window.user_vars:
+    # Not a user variable: programs can set those, and this closes the window.
+    if getattr(window, "is_kitty_settings", False):
         boss.mark_window_for_close(window)
         return
     overlay = boss.run_kitten_with_metadata("scripts/kitty-settings.py", window=window)
     if overlay is not None:
-        overlay.set_user_var("kitty_settings", "1")
+        overlay.is_kitty_settings = True
 
 
 def install_settings_button():

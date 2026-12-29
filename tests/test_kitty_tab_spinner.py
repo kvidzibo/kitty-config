@@ -270,15 +270,14 @@ class IndicatorTest(unittest.TestCase):
 
         class TabManager:
             tab_bar = TabBar()
-            active_window = pane = SimpleNamespace(user_vars={})
+            active_window = pane = SimpleNamespace()
 
             def handle_tab_bar_mouse(self, *event):
                 clicks.append(event)
 
         tabs = ModuleType("kitty.tabs")
         tabs.TabManager = TabManager
-        overlay = SimpleNamespace(user_vars={})
-        overlay.set_user_var = overlay.user_vars.__setitem__
+        overlay = SimpleNamespace()
         opened, closed = [], []
         boss.run_kitten_with_metadata = lambda path, window: opened.append((path, window)) or overlay
         boss.mark_window_for_close = closed.append
