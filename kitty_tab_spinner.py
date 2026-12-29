@@ -1,4 +1,5 @@
-"""Status icons, project tags, task IDs and working times for Kitty's tabs, and their summary."""
+"""Status icons, project tags, task IDs and working times for Kitty's tabs, their summary
+and the settings button."""
 
 from collections import Counter
 from functools import wraps
@@ -38,6 +39,10 @@ PR_COLORS = {
     "unknown": "_5c6370",
     "closed": "_5c6370",
 }
+# Codicons settings gear, the largest gear in the Nerd Font. The button spans the
+# icon's two cells and the gap after it.
+SETTINGS_ICON = "\ueb51"
+SETTINGS_WIDTH = 3
 # Each tab's current icon as (frames, colour); idle tabs have none.
 ICONS = WeakKeyDictionary()
 # The summary's order; statuses that look the same are counted together.
@@ -182,16 +187,17 @@ def summary_parts(tabs, columns):
 
 
 def draw_summary(bar, data):
-    """Draw the summary on the sidebar's last two rows, if the tabs leave them free."""
+    """Draw the settings button and summary on the sidebar's last two rows, if the tabs leave them free."""
     from kitty.tab_bar import as_rgb
 
+    bar.settings_button = False
     screen, extents = bar.screen, bar.tab_extents
     # Also keep a blank row below the last tab.
     if not extents or len(extents) < len(data) or extents[-1].y.end >= screen.lines - 3:
         return
     boss = get_boss()
     tabs = [tab for item in data if (tab := boss.tab_for_id(item.tab_id)) is not None]
-    label, parts, gap = summary_parts(tabs, screen.columns)
+    label, parts, gap = summary_parts(tabs, screen.columns - SETTINGS_WIDTH)
     cursor = screen.cursor
 
     def draw(x, y, color, text):
@@ -200,7 +206,9 @@ def draw_summary(bar, data):
 
     cursor.reset_display_attrs()
     draw(0, screen.lines - 2, 0x444B57, "─" * screen.columns)
-    draw(0, screen.lines - 1, 0xE6E6E6, label)
+    draw(0, screen.lines - 1, 0x9299A5, f"{SETTINGS_ICON} ")
+    bar.settings_button = True
+    draw(SETTINGS_WIDTH, screen.lines - 1, 0xE6E6E6, label)
     x = screen.columns - sum(gap + 2 + len(count) for *_, count in parts)
     now = monotonic()
     for symbol, color, count in parts:
@@ -238,6 +246,56 @@ def install_summary():
     add_timer(redraw, 0, False)
 
 
+def on_settings_button(bar, x, y):
+    """Whether these pixel coordinates are on the settings button, if it is showing."""
+    # A reload can move the bar to the top, which has no button.
+    if not (bar.is_vertical and getattr(bar, "settings_button", False) and bar.contains(x, y)):
+        return False
+    geometry = bar.window_geometry
+    return ((x - geometry.left) // bar.cell_width < SETTINGS_WIDTH
+            and (y - geometry.top) // bar.cell_height == bar.screen.lines - 1)
+
+
+def toggle_settings(manager):
+    """Open the settings over the active pane, or close them if they are already there."""
+    window = manager.active_window
+    if window is None:
+        return
+    boss = get_boss()
+    if "kitty_settings" in window.user_vars:
+        boss.mark_window_for_close(window)
+        return
+    overlay = boss.run_kitten_with_metadata("scripts/kitty-settings.py", window=window)
+    if overlay is not None:
+        overlay.set_user_var("kitty_settings", "1")
+
+
+def install_settings_button():
+    """Kitty has no custom tab bar buttons: catch presses on ours before it handles them."""
+    from kitty.fast_data_types import GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS
+    from kitty.tabs import TabManager
+    from kitty.utils import log_error
+
+    # As in install_summary(), replace the previous wrapper on a config reload.
+    current = TabManager.handle_tab_bar_mouse
+    original = getattr(current, "without_settings", current)
+
+    @wraps(original)
+    def handle_tab_bar_mouse(self, x, y, button, modifiers, action):
+        # Kitty needs a press for a click, so it ignores the release that follows.
+        if (button == GLFW_MOUSE_BUTTON_LEFT and action == GLFW_PRESS
+                and on_settings_button(self.tab_bar, x, y)):
+            try:
+                toggle_settings(self)
+            except Exception as error:
+                log_error(f"Failed to toggle the settings: {error}")
+            return None
+        return original(self, x, y, button, modifiers, action)
+
+    handle_tab_bar_mouse.without_settings = original
+    TabManager.handle_tab_bar_mouse = handle_tab_bar_mouse
+
+
 def on_set_user_var(boss, window, data):
     """Global watcher: Kitty does not redraw the tab bar when a user variable changes."""
     if data.get("key") in ("pinote_pr", "pinote_task"):
@@ -249,3 +307,4 @@ def on_set_user_var(boss, window, data):
 # Kitty also loads this file as a watcher, whose copy never sees the tabs' icons.
 if __name__ == "<run_path>":
     install_summary()
+    install_settings_button()
