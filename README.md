@@ -176,8 +176,9 @@ of a top-bar title:
   conflicts, amber for pending, green for passing, purple for merged, grey
   for closed or while there is no current status.
 
-In the sidebar, a leading `[project]` tag starts the status line, the total
-time agents have worked in the tab sits left of the icon, and the rest of the
+In the sidebar, a leading `[project]` tag starts the status line, followed by
+the tab's Pinote task ID (`pinote_task` user variable) as `#123`. The total time
+agents have worked in the tab sits left of the icon, and the rest of the
 title goes below. In the top bar they follow the icon on one line. The time
 counts while the pie shows, in italics as `0:01`, `12:05` or `1:24:05`, amber
 while it runs and grey when it stops. It refreshes when Kitty redraws the tab

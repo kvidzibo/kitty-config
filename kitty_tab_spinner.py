@@ -1,4 +1,4 @@
-"""Status icons, project tags and working times for Kitty's tabs, and their summary."""
+"""Status icons, project tags, task IDs and working times for Kitty's tabs, and their summary."""
 
 from collections import Counter
 from functools import wraps
@@ -44,7 +44,7 @@ SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
 
 
 def draw_title(data):
-    """The whole title: project tag, working time and status icon, then the rest."""
+    """The whole title: project tag, task ID, working time and status icon, then the rest."""
     title = data["title"]
     # Only the sidebar allows several lines.
     sidebar = get_options().tab_title_max_lines > 1
@@ -55,25 +55,41 @@ def draw_title(data):
     time = worked_time(tab)
     match = TAG.fullmatch(title)
     tag, rest = match.groups() if match else ("", title)
+    task = task_id(tab)
+    task_width = len(task) + 1 if task else 0
     width = wcswidth(time)
+    fmt = data["fmt"]
+    fg = fmt.fg
+    if task:
+        task = f"{fg._7d8592}{task}{fg.tab}"
     if time:
-        fmt = data["fmt"]
-        fg = fmt.fg
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
         time = f"{color}{fmt.italic}{time}{fmt.noitalic}{fg.tab}"
     if not sidebar:
-        return f" {icon}{' '.join(filter(None, (tag, time, rest)))} "
-    if not tag and not time and not icon.strip():
+        return f" {icon}{' '.join(filter(None, (tag, task, time, rest)))} "
+    if not tag and not task and not time and not icon.strip():
         return title
-    # The tag starts the line; the time and the two-cell icon end it. Shorten a
-    # long tag so they stay on the line.
-    room = data["max_title_length"] - 3 - (width + 1 if time else 0)
+    # The tag and task ID start the line; the time and the two-cell icon end it.
+    # Shorten a long tag so they stay on the line.
+    room = data["max_title_length"] - 3 - (width + 1 if time else 0) - task_width
     if wcswidth(tag) > room:
         while tag and wcswidth(tag) >= room:
             tag = tag[:-1]
         tag += "…"
-    status = tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "") + icon
+    gap = " " * (room - wcswidth(tag) + 1)
+    if task:
+        tag = f"{tag} {task}" if tag else f"{task} "
+    status = tag + gap + (f"{time} " if time else "") + icon
     return f"{status}\n{rest}" if rest else status
+
+
+def task_id(tab):
+    """The Pinote task as #123, the focused pane's first; empty without one."""
+    for window in sorted(tab, key=lambda window: window is not tab.active_window):
+        task = window.user_vars.get("pinote_task") or ""
+        if task.isdecimal():
+            return f"#{task}"
+    return ""
 
 
 def worked_time(tab):
@@ -222,7 +238,7 @@ def install_summary():
 
 def on_set_user_var(boss, window, data):
     """Global watcher: Kitty does not redraw the tab bar when a user variable changes."""
-    if data.get("key") == "pinote_pr":
+    if data.get("key") in ("pinote_pr", "pinote_task"):
         tab = window.tabref()
         if tab is not None:
             tab.mark_tab_bar_dirty()

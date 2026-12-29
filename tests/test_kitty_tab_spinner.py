@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 class Tab(list):
     __hash__ = object.__hash__
+    active_window = None
 
 
 class IndicatorTest(unittest.TestCase):
@@ -106,12 +107,14 @@ class IndicatorTest(unittest.TestCase):
             other.user_vars.clear()
             self.assertEqual(module.draw_status(data, tab), "  ")
             other.user_vars.update(saved)
-            # As a global watcher, only PR status changes redraw the tab bar.
+            # As a global watcher, only Pinote's changes redraw the tab bar.
             dirty.clear()
             window.tabref = lambda: tab
+            module.on_set_user_var(boss, window, {"key": "other", "value": "7"})
+            self.assertEqual(dirty, [])
             module.on_set_user_var(boss, window, {"key": "pinote_task", "value": "7"})
             module.on_set_user_var(boss, window, {"key": "pinote_pr", "value": None})
-            self.assertEqual(dirty, [True])
+            self.assertEqual(dirty, [True, True])
             # All states share one icon; colour and priority tell them apart.
             fg._e5c07b, fg._98c379 = "<amber>", "<green>"
             window.user_vars["pinote_pr"] = "passing"
@@ -205,6 +208,18 @@ class IndicatorTest(unittest.TestCase):
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
             self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
+            # A Pinote task ID follows the tag, the focused pane's first.
+            other.user_vars["pinote_task"] = "42"
+            window.user_vars["pinote_task"] = "bogus"
+            self.assertEqual(module.draw_title(data), "   [kitty] <dim>#42 <dim><i>1:05:05</i> fix tabs ")
+            window.user_vars["pinote_task"] = "7"
+            tab.active_window = other
+            options.tab_title_max_lines = 3
+            self.assertEqual(module.draw_title(data), "[kitty] <dim>#42   <dim><i>1:05:05</i>   \nfix tabs")
+            data["title"] = "[peekaboo-party] fix"
+            self.assertEqual(module.draw_title(data), "[peekabo… <dim>#42 <dim><i>1:05:05</i>   \nfix")
+            data["title"] = "plain"
+            self.assertEqual(module.draw_title(data), "<dim>#42           <dim><i>1:05:05</i>   \nplain")
 
     def test_summary_follows_tab_status_across_reloads(self):
         busy = object()
