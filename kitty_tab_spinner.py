@@ -1,4 +1,4 @@
-"""Status icons, project tags and working times for Kitty's tabs, and their summary."""
+"""Status icons, project tags, task IDs and working times for Kitty's tabs, and their summary."""
 
 from collections import Counter
 from functools import wraps
@@ -22,6 +22,8 @@ STATES = WeakKeyDictionary()
 WORKED = WeakKeyDictionary()
 # A leading "[project]" tag, shown on the status line.
 TAG = re.compile(r"(\[[^\]]+\])\s*(.*)", re.DOTALL)
+# A `pinote_task` value; any program can set it, so keep it short enough to fit.
+TASK = re.compile(r"[0-9]{1,7}")
 # Pinote's `pinote_pr` user variable, most urgent first. One Nerd Font icon
 # (Material Design git logo); its colour tells the states apart.
 PR_ICON = "\U000f02a2"
@@ -44,7 +46,7 @@ SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
 
 
 def draw_title(data):
-    """The whole title: project tag, working time and status icon, then the rest."""
+    """The whole title: project tag, working time, task ID and status icon, then the rest."""
     title = data["title"]
     # Only the sidebar allows several lines.
     sidebar = get_options().tab_title_max_lines > 1
@@ -55,25 +57,41 @@ def draw_title(data):
     time = worked_time(tab)
     match = TAG.fullmatch(title)
     tag, rest = match.groups() if match else ("", title)
+    task = task_id(tab)
+    task_width = len(task) + 1 if task else 0
     width = wcswidth(time)
+    fmt = data["fmt"]
+    fg = fmt.fg
+    if task:
+        # In the icon's colour; grey without an icon or a current status.
+        color = ICONS.get(tab, ("", "_7d8592"))[1]
+        task = f"{getattr(fg, '_7d8592' if color == '_5c6370' else color)}{task}{fg.tab}"
     if time:
-        fmt = data["fmt"]
-        fg = fmt.fg
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
         time = f"{color}{fmt.italic}{time}{fmt.noitalic}{fg.tab}"
     if not sidebar:
-        return f" {icon}{' '.join(filter(None, (tag, time, rest)))} "
-    if not tag and not time and not icon.strip():
+        return f" {icon}{' '.join(filter(None, (task, tag, time, rest)))} "
+    if not tag and not task and not time and not icon.strip():
         return title
-    # The tag starts the line; the time and the two-cell icon end it. Shorten a
-    # long tag so they stay on the line.
-    room = data["max_title_length"] - 3 - (width + 1 if time else 0)
+    # The tag starts the line; the time, task ID and two-cell icon end it. Shorten
+    # a long tag so they stay on the line.
+    room = data["max_title_length"] - 3 - (width + 1 if time else 0) - task_width
     if wcswidth(tag) > room:
         while tag and wcswidth(tag) >= room:
             tag = tag[:-1]
         tag += "…"
-    status = tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "") + icon
+    status = (tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "")
+              + (f"{task} " if task else "") + icon)
     return f"{status}\n{rest}" if rest else status
+
+
+def task_id(tab):
+    """The Pinote task as #123, the focused pane's first; empty without one."""
+    for window in sorted(tab, key=lambda window: window is not tab.active_window):
+        task = window.user_vars.get("pinote_task") or ""
+        if TASK.fullmatch(task):
+            return f"#{task}"
+    return ""
 
 
 def worked_time(tab):
@@ -222,7 +240,7 @@ def install_summary():
 
 def on_set_user_var(boss, window, data):
     """Global watcher: Kitty does not redraw the tab bar when a user variable changes."""
-    if data.get("key") == "pinote_pr":
+    if data.get("key") in ("pinote_pr", "pinote_task"):
         tab = window.tabref()
         if tab is not None:
             tab.mark_tab_bar_dirty()
