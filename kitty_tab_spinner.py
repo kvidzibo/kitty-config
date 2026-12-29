@@ -46,7 +46,7 @@ SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
 
 
 def draw_title(data):
-    """The whole title: project tag, task ID, working time and status icon, then the rest."""
+    """The whole title: project tag, working time, task ID and status icon, then the rest."""
     title = data["title"]
     # Only the sidebar allows several lines.
     sidebar = get_options().tab_title_max_lines > 1
@@ -63,25 +63,25 @@ def draw_title(data):
     fmt = data["fmt"]
     fg = fmt.fg
     if task:
-        task = f"{fg._7d8592}{task}{fg.tab}"
+        # In the icon's colour; grey without an icon or a current status.
+        color = ICONS.get(tab, ("", "_7d8592"))[1]
+        task = f"{getattr(fg, '_7d8592' if color == '_5c6370' else color)}{task}{fg.tab}"
     if time:
         color = fg._e5c07b if STATES.get(tab) == "working" else fg._7d8592
         time = f"{color}{fmt.italic}{time}{fmt.noitalic}{fg.tab}"
     if not sidebar:
-        return f" {icon}{' '.join(filter(None, (tag, task, time, rest)))} "
+        return f" {icon}{' '.join(filter(None, (task, tag, time, rest)))} "
     if not tag and not task and not time and not icon.strip():
         return title
-    # The tag and task ID start the line; the time and the two-cell icon end it.
-    # Shorten a long tag so they stay on the line.
+    # The tag starts the line; the time, task ID and two-cell icon end it. Shorten
+    # a long tag so they stay on the line.
     room = data["max_title_length"] - 3 - (width + 1 if time else 0) - task_width
     if wcswidth(tag) > room:
         while tag and wcswidth(tag) >= room:
             tag = tag[:-1]
         tag += "…"
-    gap = " " * (room - wcswidth(tag) + 1)
-    if task:
-        tag = f"{tag} {task}" if tag else f"{task} "
-    status = tag + gap + (f"{time} " if time else "") + icon
+    status = (tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "")
+              + (f"{task} " if task else "") + icon)
     return f"{status}\n{rest}" if rest else status
 
 

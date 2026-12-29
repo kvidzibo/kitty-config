@@ -208,18 +208,24 @@ class IndicatorTest(unittest.TestCase):
             options.tab_title_max_lines = 1
             data["title"] = "[kitty] fix tabs"
             self.assertEqual(module.draw_title(data), "   [kitty] <dim><i>1:05:05</i> fix tabs ")
-            # A Pinote task ID follows the tag, the focused pane's first.
+            # A Pinote task ID joins the icon, the focused pane's first.
             other.user_vars["pinote_task"] = "42"
             window.user_vars["pinote_task"] = "1" * 19
-            self.assertEqual(module.draw_title(data), "   [kitty] <dim>#42 <dim><i>1:05:05</i> fix tabs ")
+            self.assertEqual(module.draw_title(data), "   <dim>#42 [kitty] <dim><i>1:05:05</i> fix tabs ")
             window.user_vars["pinote_task"] = "7"
             tab.active_window = other
             options.tab_title_max_lines = 3
-            self.assertEqual(module.draw_title(data), "[kitty] <dim>#42   <dim><i>1:05:05</i>   \nfix tabs")
+            self.assertEqual(module.draw_title(data), "[kitty]   <dim><i>1:05:05</i> <dim>#42   \nfix tabs")
             data["title"] = "[peekaboo-party] fix"
-            self.assertEqual(module.draw_title(data), "[peekabo… <dim>#42 <dim><i>1:05:05</i>   \nfix")
+            self.assertEqual(module.draw_title(data), "[peekabo… <dim><i>1:05:05</i> <dim>#42   \nfix")
             data["title"] = "plain"
-            self.assertEqual(module.draw_title(data), "<dim>#42           <dim><i>1:05:05</i>   \nplain")
+            self.assertEqual(module.draw_title(data), "          <dim><i>1:05:05</i> <dim>#42   \nplain")
+            # It takes the icon's colour, but stays readable next to the darkest grey.
+            fg._e06c75, fg._5c6370 = "<red>", "<dark>"
+            other.user_vars["pinote_pr"] = "failing"
+            self.assertIn("<red>#42 <red>", module.draw_title(data))
+            other.user_vars["pinote_pr"] = "unknown"
+            self.assertIn("<dim>#42 <dark>", module.draw_title(data))
 
     def test_summary_follows_tab_status_across_reloads(self):
         busy = object()
