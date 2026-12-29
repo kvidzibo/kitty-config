@@ -159,7 +159,7 @@ class IndicatorTest(unittest.TestCase):
                     return list(drawn)
                 pie = module.frame(module.FRAMES, clock.return_value)
                 self.assertEqual(draw(16), [
-                    (0, 18, "─" * 30), (0, 19, "5 tabs"), (17, 19, f"{pie} 2"),
+                    (0, 18, "─" * 30), (0, 19, "\ueb51 "), (3, 19, "5 tabs"), (17, 19, f"{pie} 2"),
                     (22, 19, "\U000f0e1e 1"), (27, 19, "\U000f02a2 1")])
                 self.assertEqual(draw(17), [])
                 self.assertEqual(draw(10, shown=4), [])
@@ -253,6 +253,11 @@ class IndicatorTest(unittest.TestCase):
             screen = SimpleNamespace(lines=20, columns=30, draw=drawn.append,
                                      cursor=SimpleNamespace(reset_display_attrs=lambda: None))
             tab_extents = [SimpleNamespace(y=SimpleNamespace(end=1))]
+            window_geometry = SimpleNamespace(left=5, top=10)
+            cell_width, cell_height, is_vertical = 10, 20, True
+
+            def contains(self, x, y):
+                return 5 <= x < 305 and 10 <= y < 410
 
             def update_vertical(self, data):
                 drawn.clear()
@@ -261,18 +266,33 @@ class IndicatorTest(unittest.TestCase):
 
         tab_bar = ModuleType("kitty.tab_bar")
         tab_bar.TabBar, tab_bar.as_rgb = TabBar, lambda color: color
+        native.GLFW_MOUSE_BUTTON_LEFT, native.GLFW_PRESS, clicks = 0, 1, []
+
+        class TabManager:
+            tab_bar = TabBar()
+            active_window = pane = SimpleNamespace()
+
+            def handle_tab_bar_mouse(self, *event):
+                clicks.append(event)
+
+        tabs = ModuleType("kitty.tabs")
+        tabs.TabManager = TabManager
+        overlay = SimpleNamespace()
+        opened, closed = [], []
+        boss.run_kitten_with_metadata = lambda path, window: opened.append((path, window)) or overlay
+        boss.mark_window_for_close = closed.append
         original = TabBar.update_vertical
         path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
         with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.fast_data_types": native,
                                       "kitty.progress": progress, "kitty.utils": utils,
-                                      "kitty.tab_bar": tab_bar}):
+                                      "kitty.tab_bar": tab_bar, "kitty.tabs": tabs}):
             runpy.run_path(path, run_name="__kitty_watcher__")
             self.assertIs(TabBar.update_vertical, original)
 
             def counts():
                 self.assertEqual(TabBar().update_vertical([SimpleNamespace(tab_id=1)]), "result")
-                self.assertEqual(drawn[:2], ["─" * 30, "1 tab"])
-                return drawn[2:]
+                self.assertEqual(drawn[:3], ["─" * 30, "\ueb51 ", "1 tab"])
+                return drawn[3:]
 
             for load in (1, 2):  # The second one is a config reload.
                 loaded = runpy.run_path(path)
@@ -285,6 +305,18 @@ class IndicatorTest(unittest.TestCase):
                 self.assertEqual(counts(), ["\U000f0e1e 1"])
                 manager.active_tab = tab
                 self.assertEqual(counts(), [])
+
+            clicked = TabManager()
+            clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)  # Hidden: not drawn yet.
+            clicked.tab_bar.update_vertical([SimpleNamespace(tab_id=1)])
+            clicked.handle_tab_bar_mouse(36, 400, 0, 0, 1)  # Right of the gear.
+            clicked.handle_tab_bar_mouse(6, 380, 0, 0, 1)  # Above it.
+            self.assertEqual((len(clicks), opened), (3, []))
+            clicked.handle_tab_bar_mouse(34, 400, 0, 0, 1)
+            self.assertEqual(opened, [("scripts/kitty-settings.py", clicked.pane)])
+            clicked.active_window = overlay
+            clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)
+            self.assertEqual((len(clicks), len(opened), closed), (3, 1, [overlay]))
 
 
 if __name__ == "__main__":

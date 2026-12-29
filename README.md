@@ -190,6 +190,11 @@ Tabs without an icon count only towards the total. The summary hides when the
 tabs need its space. Kitty has no sidebar footer, so `kitty_tab_spinner.py`
 wraps its internal `TabBar.update_vertical`, which a Kitty update may break.
 
+Click the gear left of the count to open the settings window over the active
+pane; click it again, or press Esc or q, to close it. It has no options yet. The
+gear hides with the summary. Its click handling wraps Kitty's internal
+`TabManager.handle_tab_bar_mouse`, which a Kitty update may break too.
+
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:
 
