@@ -33,7 +33,7 @@ class IndicatorTest(unittest.TestCase):
         native.get_options = lambda: options
         native.add_timer = lambda *args: timers.append(args)
         progress = ModuleType("kitty.progress")
-        progress.ProgressState = SimpleNamespace(indeterminate=object())
+        progress.ProgressState = SimpleNamespace(indeterminate=object(), paused=object())
         with patch.dict(sys.modules, {"kitty": ModuleType("kitty"),
                                      "kitty.fast_data_types": native,
                                      "kitty.progress": progress}):
@@ -41,7 +41,7 @@ class IndicatorTest(unittest.TestCase):
                 "indicator", Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-        fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", _7d8592="", tab="")
+        fg = SimpleNamespace(_704400="", _e5c07b="", _234d20="", _98c379="", _e06c75="", _c678dd="", _5c6370="", _7d8592="", _61afef="", tab="")
         data = {"tab_id": 1, "title": "", "max_title_length": 24, "fmt": SimpleNamespace(fg=fg, italic="<i>", noitalic="</i>")}
         with patch.object(module, "monotonic", return_value=10) as clock:
             self.assertEqual(module.draw_status(data, tab), "  ")
@@ -52,6 +52,18 @@ class IndicatorTest(unittest.TestCase):
             for step, frame in enumerate(frames):
                 clock.return_value = 15 + step / 8
                 self.assertEqual(module.draw_status(data, tab), chr(frame) + " ")
+            # Only a job is running: the clock's hand steps every half second, and the
+            # working time stops. A working pane outranks it.
+            window.progress.state = progress.ProgressState.paused
+            for step, hour in enumerate([*range(12), 0]):
+                for clock.return_value in (24 + step / 2, 24.4 + step / 2):
+                    self.assertEqual(module.draw_status(data, tab), chr(0xF144B + hour) + " ")
+            self.assertIsNone(module.WORKED[tab][1])
+            tab.append(SimpleNamespace(progress=SimpleNamespace(state=progress.ProgressState.indeterminate),
+                                       title="", user_vars={}))
+            self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
+            tab.pop()
+            module.draw_status(data, tab)
             window.progress.state = None
             self.assertEqual(module.draw_status(data, tab), "\U000f0e1e ")
             clock.return_value = 100
@@ -137,7 +149,7 @@ class IndicatorTest(unittest.TestCase):
                 window.user_vars["pinote_pr"] = "merged"
             # The summary counts tabs by icon; idle tabs count only towards the total.
             tabs = [Tab() for _ in range(5)]
-            working, done = module.SUMMARY[:2]
+            working, _, done = module.SUMMARY[:3]
             merged = (module.PR_ICON, "_c678dd")
             module.ICONS.update(zip(tabs, (merged, working, done, working)))
             parts = [(*working, "2"), (*done, "1"), (*merged, "1")]
@@ -246,7 +258,7 @@ class IndicatorTest(unittest.TestCase):
         native.wcswidth = len
         native.add_timer = lambda callback, *_: timers.append(callback)
         progress = ModuleType("kitty.progress")
-        progress.ProgressState = SimpleNamespace(indeterminate=busy)
+        progress.ProgressState = SimpleNamespace(indeterminate=busy, paused=object())
         utils = ModuleType("kitty.utils")
         utils.log_error = self.fail
         constants = ModuleType("kitty.constants")
@@ -451,16 +463,16 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(choose("Opened"), [9, 1, 2, 3, 4])
             self.assertEqual(choose("Manual"), [9, 1, 2, 3, 4])
 
-            working, done, failing = loaded["SUMMARY"][:3]
+            working, waiting, done, failing = loaded["SUMMARY"][:4]
             tabs = {tab.id: tab for tab in manager.tabs}
             icons = loaded["ICONS"]
-            icons[tabs[1]], icons[tabs[3]], icons[tabs[4]] = working, failing, done
-            self.assertEqual(choose("Status"), [9, 4, 3, 1, 2])
+            icons.update({tabs[1]: working, tabs[2]: waiting, tabs[3]: failing, tabs[4]: done})
+            self.assertEqual(choose("Status"), [9, 4, 3, 2, 1])
             # Visiting the finished tab clears its check, but only leaving it moves it.
             del icons[tabs[4]]
-            self.assertEqual(draw(), [9, 4, 3, 1, 2])
+            self.assertEqual(draw(), [9, 4, 3, 2, 1])
             manager.active_index, active = 2, 3
-            self.assertEqual(draw(), [9, 3, 1, 4, 2])
+            self.assertEqual(draw(), [9, 3, 2, 1, 4])
 
             choose("Tag")
             manager.tabs += [Tab(6, "Shell"), Tab(5, "[Kitty] delta")]

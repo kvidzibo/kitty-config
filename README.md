@@ -170,8 +170,12 @@ of a top-bar title:
 - An amber pie that fills clockwise, then empties clockwise, while an agent
   works: a pane reports indeterminate progress (OSC 9;4) or shows Codex's
   working title.
-- A green check when it stops, until you visit the tab. Ready means the agent
-  stopped, not that it succeeded.
+- A blue clock, its hand stepping twice a second, when the agent has finished its
+  turn but a background job it started is still running, and no other agent in the
+  tab is working: a pane reports paused progress (OSC 9;4;4). The agent continues
+  when the job ends.
+- A green check when the agent and its jobs stop, until you visit the tab. Ready
+  means they stopped, not that they succeeded.
 - With a [Pinote](https://github.com/kvidzibo/pinote) task that has a pull
   request (`pinote_pr` user variable): a git icon, red for failing checks or
   conflicts, amber for pending, green for passing, purple for merged, grey
@@ -209,7 +213,7 @@ The default directions are:
 |---|---|
 | **Manual** | Your own order |
 | **Tag** | `[project]` tags from A to Z, then tabs without one |
-| **Status** | Finished, pull requests from failing to closed, working, then tabs without an icon |
+| **Status** | Finished, pull requests from failing to closed, running jobs, working, then tabs without an icon |
 | **Title** | A to Z, ignoring the tag |
 | **Opened** | Oldest first; after a restart, the saved order |
 
