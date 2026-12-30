@@ -188,7 +188,8 @@ def frame(symbol, now):
 
 def tag_key(tab):
     tag, _ = split_title(tab.effective_title)
-    return not tag, tag.casefold()  # Tabs without a tag go last.
+    # Tabs without a tag go last. The brackets would put "api-client" before "api".
+    return not tag, tag[1:-1].casefold()
 
 
 def status_key(tab):
@@ -212,8 +213,11 @@ SORTS = {
 
 
 def sorted_tabs(manager):
-    key = SORTS[get_boss().sidebar_sort]
-    return sorted(manager.tabs, key=lambda tab: (tab.name != AI_TITLE, key(tab)))
+    """The tabs in the chosen order, below the [AI] tab if its watcher keeps that first."""
+    tabs = manager.tabs
+    # By place, not only by name: any other tab with that name is an ordinary one.
+    pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
+    return tabs[:pinned] + sorted(tabs[pinned:], key=SORTS[get_boss().sidebar_sort])
 
 
 def sort_tabs(manager):

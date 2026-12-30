@@ -37,14 +37,15 @@ class Settings(Handler):
 
     @Handler.atomic_update
     def draw(self):
-        self.cmd.clear_screen()
-        self.print("Kitty settings\n")
-        self.print(styled("Sort tabs", bold=True))
+        lines = ["Kitty settings", "", styled("Sort tabs", bold=True)]
         for row, (_, label, detail) in enumerate(SORTS):
             mark = "●" if row == self.chosen else "○"
-            self.print(styled(f" {mark} {label:8}{styled(detail, dim=True)} ",
-                              bg=SELECTED if row == self.selected else None))
-        self.print(styled("\nClick, or ↑ ↓ and Enter. Esc or q to close.", dim=True))
+            lines.append(styled(f" {mark} {label:8}{styled(detail, dim=True)} ",
+                                bg=SELECTED if row == self.selected else None))
+        lines += ["", styled("Click, or ↑ ↓ and Enter. Esc or q to close.", dim=True)]
+        self.cmd.clear_screen()
+        # Cut the end off in a short pane: scrolling would move the choices off TOP.
+        self.write("\r\n".join(lines[:self.screen_size.rows]))
 
     def choose(self, row):
         self.chosen = self.selected = row
