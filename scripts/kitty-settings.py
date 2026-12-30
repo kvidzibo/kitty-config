@@ -16,12 +16,16 @@ SORTS = [
     ("status", "Status", "Finished, PRs, jobs, working, the rest"),
     ("title", "Title", "A to Z, ignoring the tag"),
     ("opened", "Opened", "Oldest first"),
+    ("added", "Added", "Oldest Pinote task first"),
+    ("waiting", "Waiting", "Agent stopped longest ago first"),
 ]
 DESCENDING = {
     "tag": "Untagged, then projects from Z to A",
     "status": "No icon, working, jobs, PRs, finished",
     "title": "Z to A, ignoring the tag",
     "opened": "Newest first",
+    "added": "No task, then newest Pinote task first",
+    "waiting": "Working or never ran, then stopped most recently",
 }
 NONE = ("", "None", "Keep the current order within ties")
 # As the sidebar's active tab.
