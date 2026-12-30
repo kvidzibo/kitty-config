@@ -17,8 +17,7 @@ SORTS = [
     ("title", "Title", "A to Z, ignoring the tag"),
     ("opened", "Opened", "Oldest first"),
 ]
-# The number of lines above the choices.
-TOP = 3
+NONE = ("", "None", "Keep the current order within ties")
 # As the sidebar's active tab.
 SELECTED = Color(0x34, 0x3B, 0x46)
 
@@ -27,7 +26,8 @@ class Settings(Handler):
     mouse_tracking = MouseTracking.buttons_only
 
     def __init__(self, sort):
-        self.chosen = self.selected = [name for name, *_ in SORTS].index(sort)
+        self.primary, _, self.secondary = sort.partition(",")
+        self.selected = ("Primary", self.primary)
 
     def initialize(self):
         self.cmd.set_window_title("Kitty settings")
@@ -38,21 +38,41 @@ class Settings(Handler):
 
     @Handler.atomic_update
     def draw(self):
-        lines = ["Kitty settings", "", styled("Sort tabs", bold=True)]
-        for row, (_, label, detail) in enumerate(SORTS):
-            mark = "●" if row == self.chosen else "○"
-            lines.append(styled(f" {mark} {label:8}{styled(detail, dim=True)} ",
-                                bg=SELECTED if row == self.selected else None))
+        lines = ["Kitty settings: Sort tabs"]
+        self.choices = {}
+        selected_row = 0
+        groups = [("Primary", self.primary, SORTS)]
+        if self.primary != "manual":
+            others = [sort for sort in SORTS if sort[0] not in ("manual", self.primary)]
+            groups.append(("Secondary", self.secondary, [NONE, *others]))
+        for group, chosen, sorts in groups:
+            lines += ["", styled(f"{group} sort", bold=True)]
+            for name, label, detail in sorts:
+                choice = group, name
+                self.choices[len(lines)] = choice
+                if choice == self.selected:
+                    selected_row = len(lines)
+                mark = "●" if name == chosen else "○"
+                lines.append(styled(f" {mark} {label:8}{styled(detail, dim=True)} ",
+                                    bg=SELECTED if choice == self.selected else None))
         lines += ["", styled("Click, or ↑ ↓ and Enter. Esc or q to close.", dim=True)]
         # In a short pane, skip the first lines as needed to show the selected choice.
         rows = self.screen_size.rows
-        self.skipped = max(0, TOP + self.selected + 1 - rows)
+        self.skipped = max(0, selected_row + 1 - rows)
         self.cmd.clear_screen()
         self.write("\r\n".join(lines[self.skipped:self.skipped + rows]))
 
-    def choose(self, row):
-        self.chosen = self.selected = row
-        value = standard_b64encode(SORTS[row][0].encode()).decode()
+    def choose(self, choice):
+        self.selected = choice
+        group, name = choice
+        if group == "Primary":
+            self.primary = name
+            if name in ("manual", self.secondary):
+                self.secondary = ""
+        else:
+            self.secondary = name
+        sort = self.primary + (f",{self.secondary}" if self.secondary else "")
+        value = standard_b64encode(sort.encode()).decode()
         self.write(f"\x1b]1337;SetUserVar=sort_tabs={value}\a")
         self.draw()
 
@@ -61,9 +81,9 @@ class Settings(Handler):
         self.draw()
 
     def on_click(self, event):
-        row = event.cell_y + self.skipped - TOP
-        if event.buttons == MouseButton.LEFT and 0 <= row < len(SORTS):
-            self.choose(row)
+        choice = self.choices.get(event.cell_y + self.skipped)
+        if event.buttons == MouseButton.LEFT and choice:
+            self.choose(choice)
 
     def on_key(self, key_event):
         if key_event.matches("esc"):
@@ -72,7 +92,8 @@ class Settings(Handler):
             self.choose(self.selected)
         elif key_event.matches("up") or key_event.matches("down"):
             step = 1 if key_event.matches("down") else -1
-            self.selected = (self.selected + step) % len(SORTS)
+            choices = list(self.choices.values())
+            self.selected = choices[(choices.index(self.selected) + step) % len(choices)]
             self.draw()
 
     def on_text(self, text, in_bracketed_paste=False):
