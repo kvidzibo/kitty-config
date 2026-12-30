@@ -196,8 +196,10 @@ pane; click it again, or press Esc or q, to close it. The gear hides with the
 summary. Its click handling wraps Kitty's internal
 `TabManager.handle_tab_bar_mouse`, which a Kitty update may break too.
 
-**Sort tabs** there applies at once, and the sidebar then stays in that order as
-tabs open, change status or get renamed:
+Choose a **Primary sort** to order tabs and an optional **Secondary sort** to
+break ties. For example, choose Tag then Title to alphabetize tabs within each
+project. Choose None to remove the secondary sort, or Manual to turn off both.
+Changes apply immediately, including as tabs open, change status or get renamed:
 
 | Order | Tabs |
 |---|---|
@@ -207,11 +209,12 @@ tabs open, change status or get renamed:
 | **Title** | A to Z, ignoring the tag |
 | **Opened** | Oldest first; after a restart, the saved order |
 
-An `[AI]` tab in first place stays there. Tabs that sort the same, such as those
-with one tag, keep their order, so you can still move them among themselves. When
-sorting by status, a change in the active tab's own status moves it only once you
-leave it. Any other order replaces your own: choosing Manual again does not bring
-it back. The choice is saved in `~/.config/kitty/settings.json`.
+An `[AI]` tab in first place stays there. Tabs tied on both keys keep their
+order, so you can still move them among themselves. With Status at either level,
+a change in the active tab's own status moves it only once you leave it. Choosing
+Manual does not restore your previous order. Both choices are saved in
+`~/.config/kitty/settings.json`; an existing single sort stays in effect as the
+primary sort.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:

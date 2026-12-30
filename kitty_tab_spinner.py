@@ -215,11 +215,26 @@ SORTS = {
 }
 
 
+def valid_sort(value):
+    """A single order as before, or two distinct automatic orders like 'tag,title'."""
+    if not isinstance(value, str):
+        return False
+    primary, separator, secondary = value.partition(",")
+    if not separator:
+        return primary in SORTS
+    return (primary in SORTS and secondary in SORTS and primary != secondary
+            and "manual" not in (primary, secondary))
+
+
 def sorted_tabs(manager):
     """The tabs in the chosen order; an [AI] tab in first place stays there."""
     tabs = manager.tabs
+    primary, _, secondary = SETTINGS["sort_tabs"].partition(",")
+    if primary == "manual":
+        return tabs
     pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
-    return tabs[:pinned] + sorted(tabs[pinned:], key=SORTS[SETTINGS["sort_tabs"]])
+    first, second = SORTS[primary], SORTS[secondary or "manual"]
+    return tabs[:pinned] + sorted(tabs[pinned:], key=lambda tab: (first(tab), second(tab)))
 
 
 def sort_tabs(manager):
@@ -338,7 +353,7 @@ def load_settings():
 
     try:
         sort = json.loads(settings_path().read_text())["sort_tabs"]
-        if sort not in SORTS:
+        if not valid_sort(sort):
             raise ValueError(f"unknown sort_tabs {sort!r}")
         SETTINGS["sort_tabs"] = sort
     except FileNotFoundError:
@@ -352,7 +367,7 @@ def on_setting(boss, _window, data):
     from kitty.config import atomic_save
 
     sort = data["value"]
-    if data["key"] != "sort_tabs" or sort not in SORTS:
+    if data["key"] != "sort_tabs" or not valid_sort(sort):
         return
     SETTINGS["sort_tabs"] = sort
     RANKS.clear()

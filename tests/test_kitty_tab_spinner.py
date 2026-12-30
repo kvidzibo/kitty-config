@@ -415,18 +415,20 @@ class IndicatorTest(unittest.TestCase):
                 self.assertEqual(manager.active_tab.id, active)
                 return [tab.id for tab in manager.tabs]
 
-            def choose(label):
+            def choose(label, group="Primary"):
                 """Go down to a choice, then click it where the settings window shows it."""
                 window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"])
                 window.draw()
-                for _ in range(5):
+                for _ in range(10):
                     rows = written[-1].split("\r\n")
-                    if any(row.startswith(">") and label in row for row in rows):
+                    y = next(i for i, row in enumerate(rows) if row.startswith(">"))
+                    if label in rows[y] and f"{group} sort" in rows[:y]:
                         break
                     window.on_key(SimpleNamespace(matches="down".__eq__))
+                else:
+                    self.fail(f"Could not select {group} sort: {label}")
                 written.clear()
-                window.on_click(SimpleNamespace(
-                    cell_y=next(y for y, row in enumerate(rows) if label in row), buttons=1))
+                window.on_click(SimpleNamespace(cell_y=y, buttons=1))
                 key, value = re.fullmatch("\x1b]1337;SetUserVar=(.+?)=(.+)\a", written[0]).groups()
                 loaded["on_setting"](boss, None, {"key": key, "value": b64decode(value).decode()})
                 self.assertIn(f"● {label}", written[1])
@@ -467,6 +469,15 @@ class IndicatorTest(unittest.TestCase):
             loaded = runpy.run_path(path)  # A config reload, which cancels the sort still due.
             timers[0](1)
             self.assertEqual(order(), [9, 3, 2, 1, 4, 6, 5])
+            self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
+
+            # Title breaks ties within a tag, including after a reload and a rename.
+            self.assertEqual(choose("Title", "Secondary"), [9, 3, 5, 2, 1, 4, 6])
+            loaded = runpy.run_path(path)
+            tabs[2].effective_title = "[Kitty] beta"
+            self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
+            choose("None", "Secondary")
+            tabs[2].effective_title = "[Kitty] gamma"
             self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
             self.assertEqual(errors, [])
             Path(directory, "settings.json").write_text("[")
