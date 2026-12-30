@@ -216,7 +216,8 @@ summary. Its click handling wraps Kitty's internal
 Choose a **Primary sort** to order tabs and an optional **Secondary sort** to
 break ties. Click an active sort again or press Enter on it to switch between
 **↑ Ascending** and **↓ Descending**. For example, choose Tag ↑ and Opened ↓
-to list projects alphabetically with the newest tabs first in each project.
+to list projects alphabetically with the newest tabs first in each project, or
+Status ↑ and Waiting ↑ to put the finished tab that has waited longest on top.
 Choose None to remove the secondary sort, or Manual to turn off both.
 
 Changes apply immediately, including as tabs open, change status or get renamed.
@@ -229,10 +230,12 @@ The default directions are:
 | **Status** | Finished, pull requests from failing to closed, running jobs, working, then tabs without an icon |
 | **Title** | A to Z, ignoring the tag |
 | **Opened** | Oldest first; after a restart, the saved order |
+| **Added** | Oldest Pinote task first, by task ID, then tabs without one |
+| **Waiting** | Agent stopped longest ago first, then tabs where it works or never ran |
 
 An `[AI]` tab in first place stays there. Tabs tied on both keys keep their
-order, so you can still move them among themselves. With Status at either level,
-a change in the active tab's own status moves it only once you leave it. Choosing
+order, so you can still move them among themselves. With Status or Waiting at
+either level, the active tab's own changes move it only once you leave it. Choosing
 Manual does not restore your previous order. Both keys and directions are saved in
 `~/.config/kitty/settings.json`; an existing single sort stays in effect as the
 primary sort.
@@ -247,7 +250,8 @@ notification_method = "bel"
 notification_condition = "always"
 ```
 
-Unread indicators and working times are kept in memory and reset when Kitty reloads.
+Unread indicators, working times and the Waiting order are kept in memory and reset
+when Kitty reloads.
 
 ## Mouse-wheel tab switching (X11)
 

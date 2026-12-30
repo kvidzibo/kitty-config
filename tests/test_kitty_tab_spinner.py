@@ -61,9 +61,11 @@ class IndicatorTest(unittest.TestCase):
                 for clock.return_value in (24 + step / 2, 24.4 + step / 2):
                     self.assertEqual(module.draw_status(data, tab), chr(0xF144B + hour) + " ")
             self.assertIsNone(module.WORKED[tab][1])
+            self.assertEqual(module.STOPPED[tab], 24)  # The job does not count.
             tab.append(SimpleNamespace(progress=SimpleNamespace(state=progress.ProgressState.indeterminate),
                                        title="", user_vars={}))
             self.assertIn(module.draw_status(data, tab)[0], module.FRAMES)
+            self.assertNotIn(tab, module.STOPPED)
             tab.pop()
             module.draw_status(data, tab)
             window.progress.state = None
@@ -433,8 +435,13 @@ class IndicatorTest(unittest.TestCase):
 
     def test_tabs_stay_in_the_chosen_order(self):
         class Tab:
+            active_window, task = None, None
+
             def __init__(self, id, title):
                 self.id, self.name, self.effective_title = id, title, title
+
+            def __iter__(self):
+                return iter([SimpleNamespace(user_vars={"pinote_task": self.task})])
 
             def tab_manager_ref(self):
                 return manager
@@ -469,7 +476,7 @@ class IndicatorTest(unittest.TestCase):
         class Handler:
             atomic_update = staticmethod(lambda function: function)
             cmd = Mock()
-            screen_size = SimpleNamespace(rows=6)  # Too short for the last two choices.
+            screen_size = SimpleNamespace(rows=7)  # Too short for all the choices.
 
             def write(self, text):
                 written.append(text)
@@ -517,7 +524,7 @@ class IndicatorTest(unittest.TestCase):
                 """Go down to a choice, then click it where the settings window shows it."""
                 window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"])
                 window.draw()
-                for _ in range(10):
+                for _ in range(20):
                     rows = written[-1].split("\r\n")
                     y = next(i for i, row in enumerate(rows) if row.startswith(">"))
                     if label in rows[y] and f"{group} sort" in rows[:y]:
@@ -560,7 +567,24 @@ class IndicatorTest(unittest.TestCase):
             manager.active_index, active = 2, 3
             self.assertEqual(draw(), [9, 3, 2, 1, 4])
 
-            choose("Tag")
+            # Within a status, the longest wait first. A new run in the active tab moves it later.
+            icons.update({tabs[1]: done, tabs[2]: done, tabs[3]: done})
+            stopped = loaded["STOPPED"]
+            stopped.update({tabs[1]: 20, tabs[2]: 30, tabs[3]: 10})
+            manager.active_index, active = 4, 4
+            self.assertEqual(choose("Waiting", "Secondary"), [9, 3, 1, 2, 4])
+            manager.active_index, active = 1, 3
+            del stopped[tabs[3]]
+            self.assertEqual(draw(), [9, 3, 1, 2, 4])
+            manager.active_index, active = 4, 4
+            self.assertEqual(draw(), [9, 1, 2, 3, 4])
+            # By number, not as text; tabs without a task go last.
+            tabs[4].task, tabs[2].task = "99", "100"
+            self.assertEqual(choose("Added"), [9, 4, 2, 1, 3])
+            manager.active_index, active = 4, 3
+            choose("Title")
+            choose("Opened")
+            self.assertEqual(choose("Tag"), [9, 3, 2, 1, 4])
             manager.tabs += [Tab(6, "Shell"), Tab(5, "[Kitty] delta")]
             timers.clear()
             TabBar().update_vertical([])

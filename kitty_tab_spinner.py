@@ -24,6 +24,8 @@ CODEX_WORKING = re.compile(r"^codex [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working(?: 
 STATES = WeakKeyDictionary()
 # Finished working seconds, and when the current run started (None when idle).
 WORKED = WeakKeyDictionary()
+# When the agent last stopped; missing while it works and before its first run.
+STOPPED = WeakKeyDictionary()
 # A leading "[project]" tag, shown on the status line.
 TAG = re.compile(r"(\[[^\]]+\])\s*(.*)", re.DOTALL)
 # A `pinote_task` value; any program can set it, so keep it short enough to fit.
@@ -59,7 +61,7 @@ SUMMARY = [(FRAMES, "_e5c07b"), (JOB_FRAMES, "_61afef"), (DONE_ICON, "_98c379"),
            *((PR_ICON, color) for color in dict.fromkeys(PR_COLORS.values()))]
 # Sorting by status puts what needs you first, so running jobs and working tabs follow the others.
 STATUS_ORDER = [*SUMMARY[2:], SUMMARY[1], SUMMARY[0]]
-# Each tab's place in that order.
+# Each tab's place in that order, and when its agent stopped, as last used for sorting.
 RANKS = WeakKeyDictionary()
 # The title of the tab that kitty/ai_tab_watcher.py keeps first.
 AI_TITLE = runpy.run_path(
@@ -149,8 +151,10 @@ def draw_status(data, tab):
     total, started = WORKED.get(tab, (0, None))
     if busy and started is None:
         WORKED[tab] = total, now
+        STOPPED.pop(tab, None)
     elif not busy and started is not None:
         WORKED[tab] = total + now - started, None
+        STOPPED[tab] = now
     if busy:
         STATES[tab] = "working"
         symbol = FRAMES
@@ -236,23 +240,32 @@ def tag_key(tab):
     return not tag, tag[1:-1].casefold()
 
 
-def status_key(tab):
-    """The tab's place in STATUS_ORDER; tabs without an icon go last."""
+def added_key(tab):
+    """Pinote numbers tasks as they are added; tabs without a task go last."""
+    task = task_id(tab)
+    return not task, int(task[1:] or 0)
+
+
+def rank(tab):
+    """The tab's place in STATUS_ORDER and when its agent stopped; tabs without either go last."""
     manager = tab.tab_manager_ref()
     # The active tab's own changes wait until you leave it: opening a tab clears its check,
     # which would move it away from the pointer.
     if tab not in RANKS or manager is None or manager.active_tab is not tab:
         icon = ICONS.get(tab)
-        RANKS[tab] = STATUS_ORDER.index(icon) if icon else len(STATUS_ORDER)
+        RANKS[tab] = (STATUS_ORDER.index(icon) if icon else len(STATUS_ORDER),
+                      STOPPED.get(tab, float("inf")))
     return RANKS[tab]
 
 
 # Tabs with equal keys keep their order, so you can still arrange those by hand.
 SORTS = {
     "tag": tag_key,
-    "status": status_key,
+    "status": lambda tab: rank(tab)[0],
     "title": lambda tab: split_title(tab.effective_title)[1].casefold(),
     "opened": lambda tab: tab.id,
+    "added": added_key,
+    "waiting": lambda tab: rank(tab)[1],
 }
 
 
