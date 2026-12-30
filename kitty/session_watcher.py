@@ -65,8 +65,8 @@ def _save(boss):
             result = "written"
     except Exception as error:
         log_error(f"Kitty session save failed: {error}")
-        # Not its repr, which can hold the whole session.
-        result = f"failed: {type(error).__name__}: {error}"
+        # Only the reason: the full error can hold paths or the whole session.
+        result = f"failed: {getattr(error, 'strerror', None) or type(error).__name__}"
     _log.info("%s: %s in %.0f ms", ",".join(sorted(_triggers)), result, (perf_counter() - start) * 1000)
     # After a failure, closing the window tries again.
     if not result.startswith("failed"):

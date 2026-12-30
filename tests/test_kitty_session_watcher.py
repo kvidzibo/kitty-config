@@ -79,7 +79,7 @@ class KittySessionWatcherTests(unittest.TestCase):
             layout[0] = "new_tab late"
             watcher.on_focus_change(boss, None, {})
             # A timed save that fails leaves the change waiting.
-            with patch.object(watcher, "atomic_save", side_effect=OSError("disk full")):
+            with patch.object(watcher, "atomic_save", side_effect=OSError(28, "disk full", str(snapshot))):
                 timers.pop()(None)
             self.assertIn("disk full", errors.pop())
             self.assertNotIn("late", snapshot.read_text())
@@ -91,7 +91,7 @@ class KittySessionWatcherTests(unittest.TestCase):
             self.assertIn("late", snapshot.read_text())
             self.assertEqual(closed, [1, 2])  # The wrapper is installed once.
             # The remaining layout could not be saved, so closing the last window tries again.
-            with patch.object(watcher, "atomic_save", side_effect=OSError("disk full")):
+            with patch.object(watcher, "atomic_save", side_effect=OSError(28, "disk full", str(snapshot))):
                 timers.pop()(None)
             errors.clear()
             boss.on_os_window_closed(3)
@@ -120,8 +120,8 @@ class KittySessionWatcherTests(unittest.TestCase):
             entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines()]
             self.assertEqual(entries, [
                 "close,tabs: written", *["tabs: unchanged"] * 4,
-                "focus: failed: OSError: disk full", "focus,os-window-closing,retry: written",
-                "os-window-closing: failed: OSError: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "quit,resize: written"])
+                "focus: failed: disk full", "focus,os-window-closing,retry: written",
+                "os-window-closing: failed: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "quit,resize: written"])
 
             # Saving works without the log.
             handler, = watcher._log.handlers
