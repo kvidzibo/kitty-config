@@ -453,8 +453,12 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(draw(), [9, 3, 1, 4, 2])
 
             choose("Tag")
-            loaded = runpy.run_path(path)  # A restart or config reload.
             manager.tabs += [Tab(6, "Shell"), Tab(5, "[Kitty] delta")]
+            timers.clear()
+            TabBar().update_vertical([])
+            loaded = runpy.run_path(path)  # A config reload, which cancels the sort still due.
+            timers[0](1)
+            self.assertEqual(order(), [9, 3, 2, 1, 4, 6, 5])
             self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
             self.assertEqual(errors, [])
             Path(directory, "settings.json").write_text("[")

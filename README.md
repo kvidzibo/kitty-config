@@ -207,11 +207,11 @@ tabs open, change status or get renamed:
 | **Title** | A to Z, ignoring the tag |
 | **Opened** | Oldest first; after a restart, the saved order |
 
-An `[AI]` tab in first place stays there. Tabs that sort the same, such as those with one tag,
-keep their order, so you can still move them among themselves. When sorting by
-status, the active tab keeps its place until you leave it. Any other order replaces
-your own: choosing Manual again does not bring it back. The choice is saved in
-`~/.config/kitty/settings.json`.
+An `[AI]` tab in first place stays there. Tabs that sort the same, such as those
+with one tag, keep their order, so you can still move them among themselves. When
+sorting by status, a change in the active tab's own status moves it only once you
+leave it. Any other order replaces your own: choosing Manual again does not bring
+it back. The choice is saved in `~/.config/kitty/settings.json`.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:

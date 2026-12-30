@@ -197,7 +197,8 @@ def tag_key(tab):
 def status_key(tab):
     """The tab's place in STATUS_ORDER; tabs without an icon go last."""
     manager = tab.tab_manager_ref()
-    # The active tab stays put until you leave it: opening a tab clears its check.
+    # The active tab's own changes wait until you leave it: opening a tab clears its check,
+    # which would move it away from the pointer.
     if tab not in RANKS or manager is None or manager.active_tab is not tab:
         icon = ICONS.get(tab)
         RANKS[tab] = STATUS_ORDER.index(icon) if icon else len(STATUS_ORDER)
@@ -295,7 +296,12 @@ def install_summary():
             # end; the delay also skips brief statuses and lets a double click finish.
             manager = get_boss().os_window_map.get(self.os_window_id)
             if manager is not None and sorted_tabs(manager) != manager.tabs:
-                add_timer(lambda _timer_id: sort_tabs(manager), 0.5, False)
+                def sort(_timer_id):
+                    # Unless a config reload has replaced this copy, whose icons are now old.
+                    if TabBar.update_vertical is update_vertical:
+                        sort_tabs(manager)
+
+                add_timer(sort, 0.5, False)
         except Exception as error:
             log_error(f"Failed to draw the tab summary or sort the tabs: {error}")
         return result
