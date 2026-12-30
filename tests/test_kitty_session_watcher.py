@@ -47,7 +47,6 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher = importlib.util.module_from_spec(spec)
             with patch.dict(sys.modules, modules), patch.dict(os.environ, XDG_STATE_HOME=directory):
                 spec.loader.exec_module(watcher)
-            self.addCleanup(lambda: [handler.close() for handler in watcher._log.handlers])
 
             layout = ["new_tab project", "cd /tmp", "launch bash", "launch bash"]
             boss = Boss()
@@ -90,8 +89,12 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher.on_close(boss, None, {"reason": "os_window"})
             boss.on_os_window_closed(2)
             self.assertIn("late", snapshot.read_text())
-            self.assertEqual(closed, [1, 2])
-            timers.pop()(None)
+            self.assertEqual(closed, [1, 2])  # The wrapper is installed once.
+            # The remaining layout could not be saved, so closing the last window tries again.
+            with patch.object(watcher, "atomic_save", side_effect=OSError("disk full")):
+                timers.pop()(None)
+            errors.clear()
+            boss.on_os_window_closed(3)
             self.assertIn("project", snapshot.read_text())
 
             # A closed final pane must not erase the last usable layout.
@@ -117,8 +120,22 @@ class KittySessionWatcherTests(unittest.TestCase):
             entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines()]
             self.assertEqual(entries, [
                 "close,tabs: written", *["tabs: unchanged"] * 4,
-                "focus: failed: OSError('disk full')", "focus,os-window-closing: written",
-                "os-window-closing: written", "close: kept, no panes left", "quit,resize: written"])
+                "focus: failed: OSError: disk full", "focus,os-window-closing,retry: written",
+                "os-window-closing: failed: OSError: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "quit,resize: written"])
+
+            # Saving works without the log.
+            handler, = watcher._log.handlers
+            handler.close()
+            watcher._log.removeHandler(handler)
+            Path(directory, "file").touch()
+            for state in (Path(directory, "file"), "~no-such-user/state"):
+                snapshot.unlink()
+                with patch.dict(sys.modules, modules), patch.dict(os.environ, XDG_STATE_HOME=str(state)):
+                    spec.loader.exec_module(watcher)
+                self.assertIn("not logged", errors.pop())
+                watcher.on_quit(boss, None, {"confirmed": True})
+                self.assertIn("teardown", snapshot.read_text())
+            self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":

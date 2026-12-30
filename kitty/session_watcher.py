@@ -33,14 +33,14 @@ def _open_log():
     log = logging.getLogger("kitty-config.session")
     log.setLevel(logging.INFO)
     log.propagate = False
-    state = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "kitty-config"
     try:
+        state = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "kitty-config"
         state.mkdir(parents=True, exist_ok=True)
         # At most two files of 200 kB, about 5,000 saves.
         handler = RotatingFileHandler(state / "session.log", maxBytes=200_000, backupCount=1)
         handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
         log.addHandler(handler)
-    except OSError as error:
+    except (OSError, RuntimeError) as error:
         log_error(f"Kitty session saves are not logged: {error}")
     return log
 
@@ -65,7 +65,8 @@ def _save(boss):
             result = "written"
     except Exception as error:
         log_error(f"Kitty session save failed: {error}")
-        result = f"failed: {error!r}"
+        # Not its repr, which can hold the whole session.
+        result = f"failed: {type(error).__name__}: {error}"
     _log.info("%s: %s in %.0f ms", ",".join(sorted(_triggers)), result, (perf_counter() - start) * 1000)
     # After a failure, closing the window tries again.
     if not result.startswith("failed"):
@@ -87,6 +88,8 @@ def _schedule(boss, trigger):
         # Closing an OS window may have saved everything already.
         if _triggers and not _quitting:
             _save(boss)
+            if _triggers:
+                _triggers.add("retry")
 
     # Coalesce bursts and let removals/moves finish updating the layout first.
     add_timer(save_after_update, DELAY, False)
