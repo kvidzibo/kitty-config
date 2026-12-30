@@ -11,6 +11,11 @@ class KittySessionWatcherTests(unittest.TestCase):
     def test_saves_settled_layout_but_preserves_snapshot_during_quit(self):
         timers = []
         errors = []
+
+        def add_timer(callback, delay, repeats):
+            self.assertEqual((delay, repeats), (5, False))
+            timers.append(callback)
+
         with TemporaryDirectory() as directory:
             modules = {name: ModuleType(name) for name in (
                 "kitty", "kitty.boss", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.utils"
@@ -20,7 +25,7 @@ class KittySessionWatcherTests(unittest.TestCase):
                 "on_os_window_closed": lambda self, os_window_id: closed.append(os_window_id)})
             modules["kitty.config"].atomic_save = lambda data, path: Path(path).write_bytes(data)
             modules["kitty.constants"].config_dir = directory
-            modules["kitty.fast_data_types"].add_timer = lambda fn, *args: timers.append(fn)
+            modules["kitty.fast_data_types"].add_timer = add_timer
             modules["kitty.utils"].log_error = errors.append
             path = Path(__file__).resolve().parents[1] / "kitty/session_watcher.py"
             spec = importlib.util.spec_from_file_location("session_watcher", path)
@@ -58,6 +63,11 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher.on_load(boss, {})
             layout[0] = "new_tab late"
             watcher.on_focus_change(boss, None, {})
+            # A timed save that fails leaves the change waiting.
+            with patch.object(watcher, "atomic_save", side_effect=OSError("disk full")):
+                timers.pop()(None)
+            self.assertIn("disk full", errors.pop())
+            self.assertNotIn("late", snapshot.read_text())
             boss.on_os_window_closed(1)
             self.assertIn("late", snapshot.read_text())
             layout[0] = "new_tab project"
