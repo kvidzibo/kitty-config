@@ -58,6 +58,8 @@ RANKS = WeakKeyDictionary()
 # The title of the tab that kitty/ai_tab_watcher.py keeps first.
 AI_TITLE = runpy.run_path(
     str(Path(__file__).resolve().parent / "scripts/kitty-session-shells.py"))["AI_TITLE"]
+# The settings window's choices.
+SETTINGS = {"sort_tabs": "manual"}
 
 
 def draw_title(data):
@@ -213,11 +215,10 @@ SORTS = {
 
 
 def sorted_tabs(manager):
-    """The tabs in the chosen order, below the [AI] tab if its watcher keeps that first."""
+    """The tabs in the chosen order; an [AI] tab in first place stays there."""
     tabs = manager.tabs
-    # By place, not only by name: any other tab with that name is an ordinary one.
     pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
-    return tabs[:pinned] + sorted(tabs[pinned:], key=SORTS[get_boss().sidebar_sort])
+    return tabs[:pinned] + sorted(tabs[pinned:], key=SORTS[SETTINGS["sort_tabs"]])
 
 
 def sort_tabs(manager):
@@ -327,20 +328,17 @@ def settings_path():
 
 
 def load_settings():
-    """Restore the chosen order; the boss holds it, as an open settings window outlives a reload."""
     from kitty.utils import log_error
 
-    sort = "manual"
     try:
-        saved = json.loads(settings_path().read_text())["sort_tabs"]
-        if saved not in SORTS:
-            raise ValueError(f"unknown sort_tabs {saved!r}")
-        sort = saved
+        sort = json.loads(settings_path().read_text())["sort_tabs"]
+        if sort not in SORTS:
+            raise ValueError(f"unknown sort_tabs {sort!r}")
+        SETTINGS["sort_tabs"] = sort
     except FileNotFoundError:
         pass  # Nothing chosen yet.
     except Exception as error:
         log_error(f"Ignoring the saved settings: {error!r}")
-    get_boss().sidebar_sort = sort
 
 
 def on_setting(boss, _window, data):
@@ -350,25 +348,31 @@ def on_setting(boss, _window, data):
     sort = data["value"]
     if data["key"] != "sort_tabs" or sort not in SORTS:
         return
-    boss.sidebar_sort = sort
+    SETTINGS["sort_tabs"] = sort
     RANKS.clear()
     for manager in boss.all_tab_managers:
         sort_tabs(manager)
-    atomic_save(json.dumps({"sort_tabs": sort}).encode(), str(settings_path()))
+    atomic_save(json.dumps(SETTINGS).encode(), str(settings_path()))
+
+
+def close_settings():
+    """Close the settings window, whichever pane it is over."""
+    boss = get_boss()
+    for window in boss.all_windows:
+        # Not a user variable: programs can set those, and this closes the window.
+        if getattr(window, "is_kitty_settings", False):
+            boss.mark_window_for_close(window)
 
 
 def toggle_settings(manager):
     """Open the settings over the active pane, or close them if they are already there."""
     window = manager.active_window
-    if window is None:
+    # Also close it over any other pane, where it would keep showing an old choice.
+    close_settings()
+    if window is None or getattr(window, "is_kitty_settings", False):
         return
-    boss = get_boss()
-    # Not a user variable: programs can set those, and this closes the window.
-    if getattr(window, "is_kitty_settings", False):
-        boss.mark_window_for_close(window)
-        return
-    overlay = boss.run_kitten_with_metadata(
-        "scripts/kitty-settings.py", [boss.sidebar_sort], window=window)
+    overlay = get_boss().run_kitten_with_metadata(
+        "scripts/kitty-settings.py", [SETTINGS["sort_tabs"]], window=window)
     if overlay is not None:
         overlay.is_kitty_settings = True
         # Watch this window only, so that no other program can change the settings.
@@ -412,5 +416,7 @@ def on_set_user_var(boss, window, data):
 # Kitty also loads this file as a watcher, whose copy never sees the tabs' icons.
 if __name__ == "<run_path>":
     load_settings()
+    # After a config reload, an open one would still use the previous copy of this file.
+    close_settings()
     install_summary()
     install_settings_button()

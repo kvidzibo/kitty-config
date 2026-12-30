@@ -16,7 +16,7 @@ SORTS = [
     ("title", "Title", "A to Z, ignoring the tag"),
     ("opened", "Opened", "Oldest first"),
 ]
-# The screen row of the first choice.
+# The number of lines above the choices.
 TOP = 3
 # As the sidebar's active tab.
 SELECTED = Color(0x34, 0x3B, 0x46)
@@ -43,9 +43,11 @@ class Settings(Handler):
             lines.append(styled(f" {mark} {label:8}{styled(detail, dim=True)} ",
                                 bg=SELECTED if row == self.selected else None))
         lines += ["", styled("Click, or ↑ ↓ and Enter. Esc or q to close.", dim=True)]
+        # In a short pane, skip the first lines as needed to show the selected choice.
+        rows = self.screen_size.rows
+        self.skipped = max(0, TOP + self.selected + 1 - rows)
         self.cmd.clear_screen()
-        # Cut the end off in a short pane: scrolling would move the choices off TOP.
-        self.write("\r\n".join(lines[:self.screen_size.rows]))
+        self.write("\r\n".join(lines[self.skipped:self.skipped + rows]))
 
     def choose(self, row):
         self.chosen = self.selected = row
@@ -58,7 +60,7 @@ class Settings(Handler):
         self.draw()
 
     def on_click(self, event):
-        row = event.cell_y - TOP
+        row = event.cell_y + self.skipped - TOP
         if event.buttons == MouseButton.LEFT and 0 <= row < len(SORTS):
             self.choose(row)
 

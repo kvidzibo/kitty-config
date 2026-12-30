@@ -237,7 +237,8 @@ class IndicatorTest(unittest.TestCase):
         manager = SimpleNamespace(active_tab=None, dirty=0)
         manager.mark_tab_bar_dirty = lambda: setattr(manager, "dirty", manager.dirty + 1)
         tab.tab_manager_ref = lambda: manager
-        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager], os_window_map={})
+        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager], os_window_map={},
+                               all_windows=[])
         timers, drawn, loaded = [], [], {}
         native = ModuleType("kitty.fast_data_types")
         native.get_boss = lambda: boss
@@ -322,9 +323,16 @@ class IndicatorTest(unittest.TestCase):
             clicked.handle_tab_bar_mouse(34, 400, 0, 0, 1)
             self.assertEqual(opened, [("scripts/kitty-settings.py", ["manual"], clicked.pane)])
             self.assertEqual(overlay.watchers.on_set_user_var, [loaded["on_setting"]])
+            boss.all_windows.append(overlay)
             clicked.active_window = overlay
             clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)
             self.assertEqual((len(clicks), len(opened), closed), (3, 1, [overlay]))
+            # Over another pane, the gear replaces the one still open; a reload closes it.
+            clicked.active_window = clicked.pane
+            clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)
+            self.assertEqual((len(opened), closed), (2, [overlay] * 2))
+            runpy.run_path(path)
+            self.assertEqual(closed, [overlay] * 3)
 
     def test_tabs_stay_in_the_chosen_order(self):
         class Tab:
@@ -364,13 +372,13 @@ class IndicatorTest(unittest.TestCase):
         class Handler:
             atomic_update = staticmethod(lambda function: function)
             cmd = Mock()
-            screen_size = SimpleNamespace(rows=8)  # Just enough for the choices.
+            screen_size = SimpleNamespace(rows=6)  # Too short for the last two choices.
 
             def write(self, text):
                 written.append(text)
 
         manager, timers, errors, written = Manager(), [], [], []
-        boss = SimpleNamespace(all_tab_managers=[manager], os_window_map={1: manager})
+        boss = SimpleNamespace(all_tab_managers=[manager], os_window_map={1: manager}, all_windows=[])
         modules = {name: ModuleType(name) for name in (
             "kitty", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.progress",
             "kitty.tab_bar", "kitty.tabs", "kitty.utils", "kittens", "kittens.tui",
@@ -383,7 +391,7 @@ class IndicatorTest(unittest.TestCase):
         modules["kittens.tui.handler"].Handler = Handler
         modules["kittens.tui.loop"].Loop, modules["kittens.tui.loop"].MouseButton = None, SimpleNamespace(LEFT=1)
         modules["kittens.tui.operations"].MouseTracking = Mock()
-        modules["kittens.tui.operations"].styled = lambda text, **_: text
+        modules["kittens.tui.operations"].styled = lambda text, bg=None, **_: f">{text}" if bg else text
         modules["kitty.progress"].ProgressState = None
         modules["kitty.tab_bar"].TabBar, modules["kitty.tab_bar"].as_rgb = TabBar, None
         modules["kitty.tabs"].TabManager = Manager
@@ -400,10 +408,14 @@ class IndicatorTest(unittest.TestCase):
                 return [tab.id for tab in manager.tabs]
 
             def choose(label):
-                """Click a choice where the settings window shows it."""
-                window = kitten["Settings"](boss.sidebar_sort)
+                """Go down to a choice, then click it where the settings window shows it."""
+                window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"])
                 window.draw()
-                rows = written[-1].split("\r\n")
+                for _ in range(5):
+                    rows = written[-1].split("\r\n")
+                    if any(row.startswith(">") and label in row for row in rows):
+                        break
+                    window.on_key(SimpleNamespace(matches="down".__eq__))
                 written.clear()
                 window.on_click(SimpleNamespace(
                     cell_y=next(y for y, row in enumerate(rows) if label in row), buttons=1))
@@ -446,8 +458,8 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
             self.assertEqual(errors, [])
             Path(directory, "settings.json").write_text("[")
-            runpy.run_path(path)
-            self.assertEqual((boss.sidebar_sort, len(errors)), ("manual", 1))
+            self.assertEqual(runpy.run_path(path)["SETTINGS"], {"sort_tabs": "manual"})
+            self.assertEqual(len(errors), 1)
 
 
 if __name__ == "__main__":

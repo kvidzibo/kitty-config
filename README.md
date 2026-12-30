@@ -207,7 +207,7 @@ tabs open, change status or get renamed:
 | **Title** | A to Z, ignoring the tag |
 | **Opened** | Oldest first; after a restart, the saved order |
 
-The `[AI]` tab stays first. Tabs that sort the same, such as those with one tag,
+An `[AI]` tab in first place stays there. Tabs that sort the same, such as those with one tag,
 keep their order, so you can still move them among themselves. When sorting by
 status, the active tab keeps its place until you leave it. Any other order replaces
 your own: choosing Manual again does not bring it back. The choice is saved in
