@@ -3,6 +3,7 @@
 It sends each choice to kitty_tab_spinner.py as a user variable, which applies it at once.
 """
 from base64 import standard_b64encode
+import sys
 
 from kittens.tui.handler import Handler
 from kittens.tui.loop import Loop, MouseButton
@@ -80,4 +81,9 @@ class Settings(Handler):
 
 
 def main(args):
+    if len(args) < 2:
+        print("Open Kitty settings from the gear in the tab sidebar.")
+        if sys.stdin.isatty():
+            input("Press Enter to close.")
+        return
     Loop().loop(Settings(args[1]))
