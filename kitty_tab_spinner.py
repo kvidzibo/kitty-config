@@ -1,9 +1,12 @@
 """Status icons, project tags, task IDs and working times for Kitty's tabs, their summary
-and the settings button."""
+and order, and the settings button."""
 
 from collections import Counter
 from functools import wraps
+import json
+from pathlib import Path
 import re
+import runpy
 from time import monotonic
 from weakref import WeakKeyDictionary
 
@@ -48,6 +51,15 @@ ICONS = WeakKeyDictionary()
 # The summary's order; statuses that look the same are counted together.
 SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
            *((PR_ICON, color) for color in dict.fromkeys(PR_COLORS.values()))]
+# Sorting by status puts what needs you first, so working tabs follow the others.
+STATUS_ORDER = [*SUMMARY[1:], SUMMARY[0]]
+# Each tab's place in that order.
+RANKS = WeakKeyDictionary()
+# The title of the tab that kitty/ai_tab_watcher.py keeps first.
+AI_TITLE = runpy.run_path(
+    str(Path(__file__).resolve().parent / "scripts/kitty-session-shells.py"))["AI_TITLE"]
+# The settings window's choices.
+SETTINGS = {"sort_tabs": "manual"}
 
 
 def draw_title(data):
@@ -60,8 +72,7 @@ def draw_title(data):
         return title if sidebar else f"   {title} "
     icon = draw_status(data, tab)
     time = worked_time(tab)
-    match = TAG.fullmatch(title)
-    tag, rest = match.groups() if match else ("", title)
+    tag, rest = split_title(title)
     task = task_id(tab)
     task_width = len(task) + 1 if task else 0
     width = wcswidth(time)
@@ -88,6 +99,12 @@ def draw_title(data):
     status = (tag + " " * (room - wcswidth(tag) + 1) + (f"{time} " if time else "")
               + (f"{task} " if task else "") + icon)
     return f"{status}\n{rest}" if rest else status
+
+
+def split_title(title):
+    """The leading "[project]" tag, empty without one, and the rest."""
+    match = TAG.fullmatch(title)
+    return match.groups() if match else ("", title)
 
 
 def task_id(tab):
@@ -171,6 +188,50 @@ def frame(symbol, now):
     return symbol[int(now * 8) % len(symbol)]
 
 
+def tag_key(tab):
+    tag, _ = split_title(tab.effective_title)
+    # Tabs without a tag go last. The brackets would put "api-client" before "api".
+    return not tag, tag[1:-1].casefold()
+
+
+def status_key(tab):
+    """The tab's place in STATUS_ORDER; tabs without an icon go last."""
+    manager = tab.tab_manager_ref()
+    # The active tab's own changes wait until you leave it: opening a tab clears its check,
+    # which would move it away from the pointer.
+    if tab not in RANKS or manager is None or manager.active_tab is not tab:
+        icon = ICONS.get(tab)
+        RANKS[tab] = STATUS_ORDER.index(icon) if icon else len(STATUS_ORDER)
+    return RANKS[tab]
+
+
+# Tabs with equal keys keep their order, so you can still arrange those by hand.
+SORTS = {
+    "manual": lambda tab: 0,
+    "tag": tag_key,
+    "status": status_key,
+    "title": lambda tab: split_title(tab.effective_title)[1].casefold(),
+    "opened": lambda tab: tab.id,
+}
+
+
+def sorted_tabs(manager):
+    """The tabs in the chosen order; an [AI] tab in first place stays there."""
+    tabs = manager.tabs
+    pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
+    return tabs[:pinned] + sorted(tabs[pinned:], key=SORTS[SETTINGS["sort_tabs"]])
+
+
+def sort_tabs(manager):
+    tabs, active = sorted_tabs(manager), manager.active_tab
+    if active is None or tabs == manager.tabs:
+        return
+    manager.apply_tab_ordering([tab.id for tab in tabs])
+    # As Kitty does after a tab drag: the active tab is still an index in the old order.
+    manager._set_active_tab(tabs.index(active), store_in_history=False)
+    manager.mark_tab_bar_dirty()
+
+
 def summary_parts(tabs, columns):
     """The tab count, then (icon, colour, count) per status and the gap between them."""
     counts = Counter(ICONS[tab] for tab in tabs if tab in ICONS)
@@ -219,7 +280,7 @@ def draw_summary(bar, data):
 
 
 def install_summary():
-    """Kitty has no sidebar footer: draw one after it draws the tabs."""
+    """Kitty has no sidebar footer or tab sorting: add them after it draws the tabs."""
     from kitty.tab_bar import TabBar
     from kitty.utils import log_error
 
@@ -231,8 +292,18 @@ def install_summary():
         result = original(self, data)
         try:
             draw_summary(self, data)
+            # Drawing updated each tab's status. Moving tabs has to wait for the draw to
+            # end; the delay also skips brief statuses and lets a double click finish.
+            manager = get_boss().os_window_map.get(self.os_window_id)
+            if manager is not None and sorted_tabs(manager) != manager.tabs:
+                def sort(_timer_id):
+                    # Unless a config reload has replaced this copy, whose icons are now old.
+                    if TabBar.update_vertical is update_vertical:
+                        sort_tabs(manager)
+
+                add_timer(sort, 0.5, False)
         except Exception as error:
-            log_error(f"Failed to draw the tab summary: {error}")
+            log_error(f"Failed to draw the tab summary or sort the tabs: {error}")
         return result
 
     update_vertical.without_summary = original
@@ -256,19 +327,62 @@ def on_settings_button(bar, x, y):
             and (y - geometry.top) // bar.cell_height == bar.screen.lines - 1)
 
 
+def settings_path():
+    from kitty.constants import config_dir
+
+    return Path(config_dir) / "settings.json"
+
+
+def load_settings():
+    from kitty.utils import log_error
+
+    try:
+        sort = json.loads(settings_path().read_text())["sort_tabs"]
+        if sort not in SORTS:
+            raise ValueError(f"unknown sort_tabs {sort!r}")
+        SETTINGS["sort_tabs"] = sort
+    except FileNotFoundError:
+        pass  # Nothing chosen yet.
+    except Exception as error:
+        log_error(f"Ignoring the saved settings: {error!r}")
+
+
+def on_setting(boss, _window, data):
+    """Apply and save a choice, which the settings window sends as a user variable."""
+    from kitty.config import atomic_save
+
+    sort = data["value"]
+    if data["key"] != "sort_tabs" or sort not in SORTS:
+        return
+    SETTINGS["sort_tabs"] = sort
+    RANKS.clear()
+    for manager in boss.all_tab_managers:
+        sort_tabs(manager)
+    atomic_save(json.dumps(SETTINGS).encode(), str(settings_path()))
+
+
+def close_settings():
+    """Close the settings window, whichever pane it is over."""
+    boss = get_boss()
+    for window in boss.all_windows:
+        # Not a user variable: programs can set those, and this closes the window.
+        if getattr(window, "is_kitty_settings", False):
+            boss.mark_window_for_close(window)
+
+
 def toggle_settings(manager):
     """Open the settings over the active pane, or close them if they are already there."""
     window = manager.active_window
-    if window is None:
+    # Also close it over any other pane, where it would keep showing an old choice.
+    close_settings()
+    if window is None or getattr(window, "is_kitty_settings", False):
         return
-    boss = get_boss()
-    # Not a user variable: programs can set those, and this closes the window.
-    if getattr(window, "is_kitty_settings", False):
-        boss.mark_window_for_close(window)
-        return
-    overlay = boss.run_kitten_with_metadata("scripts/kitty-settings.py", window=window)
+    overlay = get_boss().run_kitten_with_metadata(
+        "scripts/kitty-settings.py", [SETTINGS["sort_tabs"]], window=window)
     if overlay is not None:
         overlay.is_kitty_settings = True
+        # Watch this window only, so that no other program can change the settings.
+        overlay.watchers.on_set_user_var.append(on_setting)
 
 
 def install_settings_button():
@@ -307,5 +421,8 @@ def on_set_user_var(boss, window, data):
 
 # Kitty also loads this file as a watcher, whose copy never sees the tabs' icons.
 if __name__ == "<run_path>":
+    load_settings()
+    # After a config reload, an open one would still use the previous copy of this file.
+    close_settings()
     install_summary()
     install_settings_button()

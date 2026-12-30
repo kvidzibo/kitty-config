@@ -14,11 +14,12 @@ may break on other versions.
 - `persist_kitty_session` — launcher that saves and restores the tab layout
 - `kitty_persist.desktop` — application menu entry for the launcher
 - `new_named_tab.py`, `detach_named_tab.py`, `focus_or_tab.py`, `move_or_tab.py` — kittens
-- `kitty_tab_spinner.py` — tab titles with agent status and working time, installed as `tab_bar.py`
+- `kitty_tab_spinner.py` — tab titles with agent status and working time, and tab sorting;
+  installed as `tab_bar.py`
 - `fonts/KittyTabPie.ttf` — extra icons for that indicator; `fonts/build_tab_pie.py` rebuilds it
 - `kitty/session_watcher.py`, `kitty/new_tab_title_watcher.py`, `kitty/ai_tab_watcher.py` — watchers
   loaded by the launcher
-- `scripts/` — preview helpers, link kittens, tab scrolling, Thunar helper
+- `scripts/` — preview helpers, link kittens, settings window, tab scrolling, Thunar helper
 
 ## Requirements
 
@@ -191,9 +192,26 @@ tabs need its space. Kitty has no sidebar footer, so `kitty_tab_spinner.py`
 wraps its internal `TabBar.update_vertical`, which a Kitty update may break.
 
 Click the gear left of the count to open the settings window over the active
-pane; click it again, or press Esc or q, to close it. It has no options yet. The
-gear hides with the summary. Its click handling wraps Kitty's internal
+pane; click it again, or press Esc or q, to close it. The gear hides with the
+summary. Its click handling wraps Kitty's internal
 `TabManager.handle_tab_bar_mouse`, which a Kitty update may break too.
+
+**Sort tabs** there applies at once, and the sidebar then stays in that order as
+tabs open, change status or get renamed:
+
+| Order | Tabs |
+|---|---|
+| **Manual** | Your own order |
+| **Tag** | `[project]` tags from A to Z, then tabs without one |
+| **Status** | Finished, pull requests from failing to closed, working, then tabs without an icon |
+| **Title** | A to Z, ignoring the tag |
+| **Opened** | Oldest first; after a restart, the saved order |
+
+An `[AI]` tab in first place stays there. Tabs that sort the same, such as those
+with one tag, keep their order, so you can still move them among themselves. When
+sorting by status, a change in the active tab's own status moves it only once you
+leave it. Any other order replaces your own: choosing Manual again does not bring
+it back. The choice is saved in `~/.config/kitty/settings.json`.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
 in `~/.codex/config.toml`:

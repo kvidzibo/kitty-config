@@ -1,11 +1,14 @@
+from base64 import b64decode
 import importlib.util
 from pathlib import Path
+import re
 import runpy
 import sys
+from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
 from unicodedata import east_asian_width
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 class Tab(list):
@@ -234,7 +237,8 @@ class IndicatorTest(unittest.TestCase):
         manager = SimpleNamespace(active_tab=None, dirty=0)
         manager.mark_tab_bar_dirty = lambda: setattr(manager, "dirty", manager.dirty + 1)
         tab.tab_manager_ref = lambda: manager
-        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager])
+        boss = SimpleNamespace(tab_for_id=lambda _: tab, all_tab_managers=[manager], os_window_map={},
+                               all_windows=[])
         timers, drawn, loaded = [], [], {}
         native = ModuleType("kitty.fast_data_types")
         native.get_boss = lambda: boss
@@ -245,6 +249,8 @@ class IndicatorTest(unittest.TestCase):
         progress.ProgressState = SimpleNamespace(indeterminate=busy)
         utils = ModuleType("kitty.utils")
         utils.log_error = self.fail
+        constants = ModuleType("kitty.constants")
+        constants.config_dir = "/nonexistent"
         colors = dict.fromkeys(("_e5c07b", "_98c379", "_7d8592", "tab"), "")
         title = {"tab_id": 1, "title": "[kitty] fix", "max_title_length": 29,
                  "fmt": SimpleNamespace(fg=SimpleNamespace(**colors), italic="", noitalic="")}
@@ -253,6 +259,7 @@ class IndicatorTest(unittest.TestCase):
             screen = SimpleNamespace(lines=20, columns=30, draw=drawn.append,
                                      cursor=SimpleNamespace(reset_display_attrs=lambda: None))
             tab_extents = [SimpleNamespace(y=SimpleNamespace(end=1))]
+            os_window_id = 1
             window_geometry = SimpleNamespace(left=5, top=10)
             cell_width, cell_height, is_vertical = 10, 20, True
 
@@ -277,14 +284,15 @@ class IndicatorTest(unittest.TestCase):
 
         tabs = ModuleType("kitty.tabs")
         tabs.TabManager = TabManager
-        overlay = SimpleNamespace()
+        overlay = SimpleNamespace(watchers=SimpleNamespace(on_set_user_var=[]))
         opened, closed = [], []
-        boss.run_kitten_with_metadata = lambda path, window: opened.append((path, window)) or overlay
+        boss.run_kitten_with_metadata = lambda *args, window: opened.append((*args, window)) or overlay
         boss.mark_window_for_close = closed.append
         original = TabBar.update_vertical
         path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
         with patch.dict(sys.modules, {"kitty": ModuleType("kitty"), "kitty.fast_data_types": native,
                                       "kitty.progress": progress, "kitty.utils": utils,
+                                      "kitty.constants": constants,
                                       "kitty.tab_bar": tab_bar, "kitty.tabs": tabs}):
             runpy.run_path(path, run_name="__kitty_watcher__")
             self.assertIs(TabBar.update_vertical, original)
@@ -313,10 +321,149 @@ class IndicatorTest(unittest.TestCase):
             clicked.handle_tab_bar_mouse(6, 380, 0, 0, 1)  # Above it.
             self.assertEqual((len(clicks), opened), (3, []))
             clicked.handle_tab_bar_mouse(34, 400, 0, 0, 1)
-            self.assertEqual(opened, [("scripts/kitty-settings.py", clicked.pane)])
+            self.assertEqual(opened, [("scripts/kitty-settings.py", ["manual"], clicked.pane)])
+            self.assertEqual(overlay.watchers.on_set_user_var, [loaded["on_setting"]])
+            boss.all_windows.append(overlay)
             clicked.active_window = overlay
             clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)
             self.assertEqual((len(clicks), len(opened), closed), (3, 1, [overlay]))
+            # Over another pane, the gear replaces the one still open; a reload closes it.
+            clicked.active_window = clicked.pane
+            clicked.handle_tab_bar_mouse(6, 400, 0, 0, 1)
+            self.assertEqual((len(opened), closed), (2, [overlay] * 2))
+            runpy.run_path(path)
+            self.assertEqual(closed, [overlay] * 3)
+
+    def test_tabs_stay_in_the_chosen_order(self):
+        class Tab:
+            def __init__(self, id, title):
+                self.id, self.name, self.effective_title = id, title, title
+
+            def tab_manager_ref(self):
+                return manager
+
+        class Manager:
+            tabs = [Tab(9, "[AI]"), Tab(4, "[pi-review] beta"), Tab(3, "[AI]"),
+                    Tab(2, "[Kitty] gamma"), Tab(1, "[pi] alpha")]
+            active_index = 1
+
+            @property
+            def active_tab(self):
+                return self.tabs[self.active_index]
+
+            def apply_tab_ordering(self, ids):
+                self.tabs.sort(key=lambda tab: ids.index(tab.id))
+
+            def _set_active_tab(self, index, store_in_history):
+                self.active_index = index
+
+            def mark_tab_bar_dirty(self):
+                pass
+
+            def handle_tab_bar_mouse(self, *event):
+                pass
+
+        class TabBar:
+            os_window_id, screen, tab_extents = 1, None, ()
+
+            def update_vertical(self, data):
+                pass
+
+        class Handler:
+            atomic_update = staticmethod(lambda function: function)
+            cmd = Mock()
+            screen_size = SimpleNamespace(rows=6)  # Too short for the last two choices.
+
+            def write(self, text):
+                written.append(text)
+
+        manager, timers, errors, written = Manager(), [], [], []
+        boss = SimpleNamespace(all_tab_managers=[manager], os_window_map={1: manager}, all_windows=[])
+        modules = {name: ModuleType(name) for name in (
+            "kitty", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.progress",
+            "kitty.tab_bar", "kitty.tabs", "kitty.utils", "kittens", "kittens.tui",
+            "kittens.tui.handler", "kittens.tui.loop", "kittens.tui.operations")}
+        native = modules["kitty.fast_data_types"]
+        native.get_boss, native.get_options, native.wcswidth = lambda: boss, None, len
+        native.GLFW_MOUSE_BUTTON_LEFT, native.GLFW_PRESS = 0, 1
+        native.add_timer = lambda callback, *_: timers.append(callback)
+        native.Color = Mock()
+        modules["kittens.tui.handler"].Handler = Handler
+        modules["kittens.tui.loop"].Loop, modules["kittens.tui.loop"].MouseButton = None, SimpleNamespace(LEFT=1)
+        modules["kittens.tui.operations"].MouseTracking = Mock()
+        modules["kittens.tui.operations"].styled = lambda text, bg=None, **_: f">{text}" if bg else text
+        modules["kitty.progress"].ProgressState = None
+        modules["kitty.tab_bar"].TabBar, modules["kitty.tab_bar"].as_rgb = TabBar, None
+        modules["kitty.tabs"].TabManager = Manager
+        modules["kitty.utils"].log_error = errors.append
+        modules["kitty.config"].atomic_save = lambda data, path: Path(path).write_bytes(data)
+        path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
+        with TemporaryDirectory() as directory, patch.dict(sys.modules, modules):
+            modules["kitty.constants"].config_dir = directory
+            loaded = runpy.run_path(path)
+            kitten = runpy.run_path(str(Path(path).parent / "scripts/kitty-settings.py"))
+
+            def order():
+                self.assertEqual(manager.active_tab.id, active)
+                return [tab.id for tab in manager.tabs]
+
+            def choose(label):
+                """Go down to a choice, then click it where the settings window shows it."""
+                window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"])
+                window.draw()
+                for _ in range(5):
+                    rows = written[-1].split("\r\n")
+                    if any(row.startswith(">") and label in row for row in rows):
+                        break
+                    window.on_key(SimpleNamespace(matches="down".__eq__))
+                written.clear()
+                window.on_click(SimpleNamespace(
+                    cell_y=next(y for y, row in enumerate(rows) if label in row), buttons=1))
+                key, value = re.fullmatch("\x1b]1337;SetUserVar=(.+?)=(.+)\a", written[0]).groups()
+                loaded["on_setting"](boss, None, {"key": key, "value": b64decode(value).decode()})
+                self.assertIn(f"● {label}", written[1])
+                return order()
+
+            def draw():
+                timers.clear()
+                TabBar().update_vertical([])
+                for timer in timers:
+                    timer(1)
+                return order()
+
+            active = 4
+            self.assertEqual(draw(), [9, 4, 3, 2, 1])  # Manual until you choose.
+            loaded["on_setting"](boss, None, {"key": "sort_tabs", "value": "bogus"})
+            self.assertEqual(order(), [9, 4, 3, 2, 1])
+            # Only the first [AI] tab is pinned.
+            self.assertEqual(choose("Tag"), [9, 3, 2, 1, 4])
+            self.assertEqual(choose("Title"), [9, 3, 1, 4, 2])
+            self.assertEqual(choose("Opened"), [9, 1, 2, 3, 4])
+            self.assertEqual(choose("Manual"), [9, 1, 2, 3, 4])
+
+            working, done, failing = loaded["SUMMARY"][:3]
+            tabs = {tab.id: tab for tab in manager.tabs}
+            icons = loaded["ICONS"]
+            icons[tabs[1]], icons[tabs[3]], icons[tabs[4]] = working, failing, done
+            self.assertEqual(choose("Status"), [9, 4, 3, 1, 2])
+            # Visiting the finished tab clears its check, but only leaving it moves it.
+            del icons[tabs[4]]
+            self.assertEqual(draw(), [9, 4, 3, 1, 2])
+            manager.active_index, active = 2, 3
+            self.assertEqual(draw(), [9, 3, 1, 4, 2])
+
+            choose("Tag")
+            manager.tabs += [Tab(6, "Shell"), Tab(5, "[Kitty] delta")]
+            timers.clear()
+            TabBar().update_vertical([])
+            loaded = runpy.run_path(path)  # A config reload, which cancels the sort still due.
+            timers[0](1)
+            self.assertEqual(order(), [9, 3, 2, 1, 4, 6, 5])
+            self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
+            self.assertEqual(errors, [])
+            Path(directory, "settings.json").write_text("[")
+            self.assertEqual(runpy.run_path(path)["SETTINGS"], {"sort_tabs": "manual"})
+            self.assertEqual(len(errors), 1)
 
 
 if __name__ == "__main__":
