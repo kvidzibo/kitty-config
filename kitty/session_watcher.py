@@ -1,98 +1,194 @@
 """Save shell-only sessions after layout changes and before Kitty's Quit action."""
-import logging
 import os
 import runpy
+import subprocess
+from collections import defaultdict
 from functools import wraps
-from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from time import perf_counter
+from time import monotonic
 
 from kitty.boss import Boss
-from kitty.child import cached_process_data
-from kitty.config import atomic_save
-from kitty.constants import config_dir
+from kitty.child import cached_process_data, process_data_cache
+from kitty.constants import config_dir, kitty_exe
 from kitty.fast_data_types import add_timer
-from kitty.utils import log_error
 
-sanitize = runpy.run_path(
-    str(Path(__file__).resolve().parents[1] / "scripts/kitty-session-shells.py")
-)["sanitize"]
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+WRITER = str(SCRIPTS / "kitty-session-write.py")
+sanitize = runpy.run_path(str(SCRIPTS / "kitty-session-shells.py"))["sanitize"]
+writer = runpy.run_path(WRITER)
 SESSION_PATH = Path(config_dir) / "main.session"
-# A save blocks Kitty while it reads every process on the system, so the changes of these
-# seconds share one. Only quitting and closing an OS window save sooner.
+# The changes of these seconds share one save. Only quitting and closing an OS window save sooner.
 DELAY = 5
+# Also save this often, for changes without an event, such as a directory changed by a program.
+PERIOD = 300
+# How often to check whether a helper process is done. Kitty holds Python's global lock while it
+# waits for events, so a thread would not run. Kitty's own callback for processes can miss the
+# exit of a short one.
+POLL = 0.05
 _pending = False
 # What the next save is for. Panes that close with their OS window do not need one: see on_load().
 _triggers = set()
 CLOSING = "os-window-closing"
+# The writer process, its output and what it saves for.
+_writing = None
 _tabs = None
 _quitting = False
 
 
-def _open_log():
-    log = logging.getLogger("kitty-config.session")
-    log.setLevel(logging.INFO)
-    log.propagate = False
-    try:
-        state = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "kitty-config"
-        state.mkdir(parents=True, exist_ok=True)
-        # At most two files of 200 kB, about 5,000 saves.
-        handler = RotatingFileHandler(state / "session.log", maxBytes=200_000, backupCount=1)
-        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
-        log.addHandler(handler)
-    except (OSError, RuntimeError) as error:
-        log_error(f"Kitty session saves are not logged: {error}")
-    return log
+def _start(command, data=b""):
+    """Start a process on files in memory, so that neither side waits for the other."""
+    output = open(os.memfd_create("kitty-session"), "w+b")
+    with open(os.memfd_create("kitty-session"), "w+b") as stdin:
+        stdin.write(data)
+        stdin.seek(0)
+        return subprocess.Popen(command, stdin=stdin, stdout=output), output
 
 
-_log = _open_log()
+def _result(process, output):
+    process.wait()
+    with output:
+        output.seek(0)
+        return output.read()
 
 
-def _save(boss):
-    if boss.shutting_down:
+def _when_done(process, callback):
+    def check(_timer_id):
+        if process.poll() is None:
+            add_timer(check, POLL, False)
+        else:
+            callback()
+
+    add_timer(check, POLL, False)
+
+
+def _process_groups(listing):
+    """Kitty's map of process groups, from the output of `ps`."""
+    groups = defaultdict(list)
+    for line in listing.splitlines():
+        group, pid = line.split()
+        groups[int(group)].append(int(pid))
+    return groups
+
+
+def _snapshot(boss, groups=None):
+    # With the cache, Kitty reads every process on the system once instead of for each pane, and
+    # not at all when the process groups are already known.
+    with cached_process_data():
+        process_data_cache.cached_result = groups
+        return sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH))))
+
+
+def _names(triggers):
+    return ",".join(sorted(triggers))
+
+
+def _failed(error, start):
+    writer["log"](f"{_names(_triggers)}: {writer['failure'](error)} in {(monotonic() - start) * 1000:.0f} ms")
+    # Closing the window tries again.
+    _triggers.add("retry")
+
+
+def _finish_writing():
+    global _writing
+    if _writing is None:
         return
-    start = perf_counter()
-    result = "unchanged"
+    process, output, triggers = _writing
+    _writing = None
+    start = monotonic()
+    running = process.poll() is None
+    if _result(process, output) != writer["SAVED"]:
+        _triggers.update(triggers, ("retry",))
+    if running:
+        writer["log"](f"waited for the previous save, blocked Kitty for {(monotonic() - start) * 1000:.0f} ms")
+
+
+def _save_now(boss):
+    """Save before returning, because Kitty is about to exit."""
+    start = monotonic()
+    # An older snapshot must not replace this one.
+    _finish_writing()
     try:
-        # Without the cache, Kitty reads every process again for each pane.
-        with cached_process_data():
-            session = sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH))))
-        # Preserve the last usable layout when the final pane/window is closed.
-        if not any(line.split(maxsplit=1)[:1] == ["launch"] for line in session.splitlines()):
-            result = "kept, no panes left"
-        elif not SESSION_PATH.exists() or SESSION_PATH.read_text() != session:
-            atomic_save(session.encode(), str(SESSION_PATH))
-            result = "written"
+        session = _snapshot(boss)
     except Exception as error:
-        log_error(f"Kitty session save failed: {error}")
-        # Only the reason: the full error can hold paths or the whole session.
-        result = f"failed: {getattr(error, 'strerror', None) or type(error).__name__}"
-    _log.info("%s: %s in %.0f ms", ",".join(sorted(_triggers)), result, (perf_counter() - start) * 1000)
-    # After a failure, closing the window tries again.
-    if not result.startswith("failed"):
+        _failed(error, start)
+        return
+    if writer["save"](session, SESSION_PATH, _names(_triggers), start):
         _triggers.clear()
+    else:
+        _triggers.add("retry")
 
 
-def _schedule(boss, trigger):
+def _save_in_background(boss):
+    """Let other processes read the process list and write the file, while Kitty keeps running."""
+    start = monotonic()
+
+    def done():
+        global _pending
+        # A failed save waits for the next change, which may have come while it was running.
+        changed = bool(_triggers)
+        _finish_writing()
+        _pending = False
+        if changed:
+            _arm(boss)
+
+    def write(scan=None):
+        global _pending, _writing
+        resumed = monotonic()
+        # Closing an OS window may have saved everything already.
+        if not _triggers or _quitting or boss.shutting_down:
+            _pending = False
+            return
+        try:
+            # Without the list, Kitty reads the processes itself.
+            groups = _process_groups(_result(*scan)) if scan else None
+            data = _snapshot(boss, groups or None).encode()
+            blocked = (scanning - start + monotonic() - resumed) * 1000
+            command = [kitty_exe(), "+launch", WRITER, str(SESSION_PATH), _names(_triggers), str(start), str(blocked)]
+            _writing = *_start(command, data), frozenset(_triggers)
+        except OSError:
+            # No process can be started, so Kitty has to save itself.
+            _pending = False
+            _save_now(boss)
+            return
+        except Exception as error:
+            _pending = False
+            _failed(error, start)
+            return
+        _triggers.clear()
+        _when_done(_writing[0], done)
+
+    try:
+        scan = _start(["ps", "-eo", "pgrp=,pid="])
+    except OSError:
+        scan = None
+    scanning = monotonic()
+    if scan:
+        _when_done(scan[0], lambda: write(scan))
+    else:
+        write()
+
+
+def _arm(boss):
     global _pending
-    if _quitting or boss.shutting_down:
-        return
-    _triggers.add(trigger)
-    if _pending:
-        return
     _pending = True
 
-    def save_after_update(timer_id):
+    def save_after_update(_timer_id):
         global _pending
-        _pending = False
-        # Closing an OS window may have saved everything already.
-        if _triggers and not _quitting:
-            _save(boss)
-            if _triggers:
-                _triggers.add("retry")
+        if _triggers and not _quitting and not boss.shutting_down:
+            _save_in_background(boss)
+        else:
+            _pending = False
 
     # Coalesce bursts and let removals/moves finish updating the layout first.
     add_timer(save_after_update, DELAY, False)
+
+
+def _schedule(boss, trigger):
+    if _quitting or boss.shutting_down:
+        return
+    _triggers.add(trigger)
+    if not _pending:
+        _arm(boss)
 
 
 def on_resize(boss, window, data):
@@ -128,12 +224,16 @@ def on_load(boss, data):
     original = Boss.on_os_window_closed
     if getattr(original, "saves_session", False):
         return
+    add_timer(lambda _timer_id: _schedule(boss, "periodic"), PERIOD, True)
 
     @wraps(original)
     def on_os_window_closed(self, *args, **kwargs):
-        if _triggers - {CLOSING} and not _quitting:
-            _triggers.add(CLOSING)
-            _save(self)
+        if not _quitting and not self.shutting_down:
+            # If a save still being written fails, this is the last chance to repeat it.
+            _finish_writing()
+            if _triggers - {CLOSING}:
+                _triggers.add(CLOSING)
+                _save_now(self)
         return original(self, *args, **kwargs)
 
     on_os_window_closed.saves_session = True
@@ -144,6 +244,7 @@ def on_quit(boss, window, data):
     global _quitting
     if data["confirmed"]:
         _triggers.add("quit")
-        _save(boss)
+        if not boss.shutting_down:
+            _save_now(boss)
         # Do not replace the complete snapshot with teardown's shrinking layout.
         _quitting = True

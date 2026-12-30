@@ -2,7 +2,6 @@
 import json
 import os
 import shlex
-import sys
 
 # The permanent first tab, see kitty/ai_tab_watcher.py.
 AI_TITLE = "[AI]"
@@ -41,7 +40,3 @@ def sanitize(text: str) -> str:
             line = shlex.join(kept)
         lines.append(line)
     return "\n".join(lines) + "\n"
-
-
-if __name__ == "__main__":
-    sys.stdout.write(sanitize(sys.stdin.read()))

@@ -1,28 +1,75 @@
 from contextlib import contextmanager
 import importlib.util
 import os
+import runpy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
 import sys
+import time
 import unittest
 from unittest.mock import patch
+
+
+# The part of Kitty that the writer uses, in Kitty and in its own process.
+CONFIG = """
+from pathlib import Path
+
+def atomic_save(data, path):
+    if Path(path).with_name("full").exists():
+        raise OSError(28, "disk full", path)
+    Path(path).write_bytes(data)
+"""
+UTILS = """
+from pathlib import Path
+
+def log_error(message):
+    with Path(__file__).with_name("errors").open("a") as file:
+        print(message, file=file)
+"""
 
 
 class KittySessionWatcherTests(unittest.TestCase):
     def test_saves_settled_layout_but_preserves_snapshot_during_quit(self):
         timers = []
-        errors = []
+        polls = []
+        periodic = []
 
         def add_timer(callback, delay, repeats):
-            self.assertEqual((delay, repeats), (5, False))
-            timers.append(callback)
+            {(5, False): timers, (0.05, False): polls, (300, True): periodic}[delay, repeats].append(callback)
+
+        def poll():
+            time.sleep(0.01)
+            polls.pop()(None)
+
+        def save():
+            timers.pop()(None)
+            while polls:
+                poll()
 
         with TemporaryDirectory() as directory:
             modules = {name: ModuleType(name) for name in (
                 "kitty", "kitty.boss", "kitty.child", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.utils"
             )}
+            stub = Path(directory) / "stub/kitty"
+            stub.mkdir(parents=True)
+            for name, source in (("config", CONFIG), ("utils", UTILS)):
+                (stub / f"{name}.py").write_text(source)
+                vars(modules[f"kitty.{name}"]).update(runpy.run_path(str(stub / f"{name}.py")))
+            executable = Path(directory) / "kitty"
+            executable.write_text(f'#!/bin/sh\nshift\nPYTHONPATH={stub.parent} exec {sys.executable} "$@"\n')
+            executable.chmod(0o755)
+            full = Path(directory) / "full"
+
+            def errors():
+                file = stub / "errors"
+                text = file.read_text() if file.exists() else ""
+                file.unlink(missing_ok=True)
+                return text
+
             cached = []
+            groups = []
+            cache = modules["kitty.child"].process_data_cache = SimpleNamespace()
 
             @contextmanager
             def cached_process_data():
@@ -32,20 +79,23 @@ class KittySessionWatcherTests(unittest.TestCase):
 
             def serialize(path):
                 self.assertTrue(cached, "each pane would read every process again")
+                groups.append(cache.cached_result)
                 return layout
 
             modules["kitty.child"].cached_process_data = cached_process_data
             closed = []
             modules["kitty.boss"].Boss = Boss = type("Boss", (), {
                 "on_os_window_closed": lambda self, os_window_id: closed.append(os_window_id)})
-            modules["kitty.config"].atomic_save = lambda data, path: Path(path).write_bytes(data)
             modules["kitty.constants"].config_dir = directory
+            modules["kitty.constants"].kitty_exe = lambda: str(executable)
             modules["kitty.fast_data_types"].add_timer = add_timer
-            modules["kitty.utils"].log_error = errors.append
             path = Path(__file__).resolve().parents[1] / "kitty/session_watcher.py"
             spec = importlib.util.spec_from_file_location("session_watcher", path)
             watcher = importlib.util.module_from_spec(spec)
-            with patch.dict(sys.modules, modules), patch.dict(os.environ, XDG_STATE_HOME=directory):
+            environment = patch.dict(os.environ, XDG_STATE_HOME=directory)
+            environment.start()
+            self.addCleanup(environment.stop)
+            with patch.dict(sys.modules, modules):
                 spec.loader.exec_module(watcher)
 
             layout = ["new_tab project", "cd /tmp", "launch bash", "launch bash"]
@@ -59,7 +109,8 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher.on_tab_bar_dirty(boss, None, {})
             self.assertEqual(len(timers), 1)
             layout.pop()  # Removal completes after the close callback.
-            timers.pop()(None)
+            save()
+            self.assertIn(os.getpid(), groups[-1][os.getpgrp()])
             self.assertEqual(snapshot.read_text(), "new_tab project\ncd /tmp\nlaunch\n")
 
             # Icon frames redraw the tab bar without changing the tabs.
@@ -70,18 +121,58 @@ class KittySessionWatcherTests(unittest.TestCase):
             for change in changes:
                 change()
                 watcher.on_tab_bar_dirty(boss, None, {})
-                timers.pop()(None)
+                save()
+
+            # A change while the save runs gets its own save.
+            watcher.on_resize(boss, None, {})
+            timers.pop()(None)
+            while watcher._writing is None:
+                poll()
+            layout[0] = "new_tab changed"
+            watcher.on_focus_change(boss, None, {})
+            self.assertEqual(timers, [])
+            while polls:
+                poll()
+            self.assertNotIn("changed", snapshot.read_text())
+            save()
+            self.assertIn("changed", snapshot.read_text())
+
+            # So does one while a save fails.
+            watcher.on_resize(boss, None, {})
+            full.touch()
+            layout[0] = "new_tab lost"
+            timers.pop()(None)
+            while watcher._writing is None:
+                poll()
+            layout[0] = "new_tab newer"
+            watcher.on_focus_change(boss, None, {})
+            while polls:
+                poll()
+            full.unlink()
+            self.assertIn("disk full", errors())
+            save()
+            self.assertIn("newer", snapshot.read_text())
+
+            # Kitty saves by itself when it cannot start a process.
+            layout[0] = "new_tab alone"
+            watcher.on_resize(boss, None, {})
+            with patch.object(watcher.subprocess, "Popen", side_effect=OSError(11, "no processes")):
+                save()
+            self.assertIn("alone", snapshot.read_text())
 
             # The window closes before the timer fires: save the whole layout first, but not
             # what is left of it while its panes close.
             watcher.on_load(boss, {})
             watcher.on_load(boss, {})
+            self.assertEqual(len(periodic), 1)
             layout[0] = "new_tab late"
             watcher.on_focus_change(boss, None, {})
             # A timed save that fails leaves the change waiting.
-            with patch.object(watcher, "atomic_save", side_effect=OSError(28, "disk full", str(snapshot))):
-                timers.pop()(None)
-            self.assertIn("disk full", errors.pop())
+            full.touch()
+            save()
+            full.unlink()
+            self.assertEqual(timers, [])
+            self.assertIn("disk full", errors())
             self.assertNotIn("late", snapshot.read_text())
             boss.on_os_window_closed(1)
             self.assertIn("late", snapshot.read_text())
@@ -91,51 +182,59 @@ class KittySessionWatcherTests(unittest.TestCase):
             self.assertIn("late", snapshot.read_text())
             self.assertEqual(closed, [1, 2])  # The wrapper is installed once.
             # The remaining layout could not be saved, so closing the last window tries again.
-            with patch.object(watcher, "atomic_save", side_effect=OSError(28, "disk full", str(snapshot))):
-                timers.pop()(None)
-            errors.clear()
+            full.touch()
+            save()
+            full.unlink()
+            errors()
             boss.on_os_window_closed(3)
             self.assertIn("project", snapshot.read_text())
 
             # A closed final pane must not erase the last usable layout.
             watcher.on_close(boss, None, {})
             layout.clear()
-            timers.pop()(None)
+            save()
             self.assertIn("launch", snapshot.read_text())
 
             layout[:] = ["new_tab final", "cd /tmp", "launch --env=SECRET=value bash"]
-            watcher.on_resize(boss, None, {})
+            periodic[0](None)
             watcher.on_quit(boss, None, {"confirmed": False})
             self.assertIn("project", snapshot.read_text())
+            # Kitty quits while an older snapshot is being written.
+            timers.pop()(None)
+            while watcher._writing is None:
+                poll()
+            layout[2] += " -c true"
+            layout[0] = "new_tab last"
+            older = watcher._writing[0]
             watcher.on_quit(boss, None, {"confirmed": True})
             saved = snapshot.read_text()
-            self.assertEqual(saved, "new_tab final\ncd /tmp\nlaunch\n")
+            self.assertIsNotNone(older.returncode)
+            self.assertEqual(saved, "new_tab last\ncd /tmp\nlaunch\n")
+            while polls:
+                poll()
             layout[:] = ["new_tab teardown", "launch bash"]
             watcher.on_close(boss, None, {})
-            timers.pop()(None)
+            self.assertEqual((timers, polls), ([], []))
             self.assertEqual(snapshot.read_text(), saved)
-            self.assertEqual(errors, [])
+            self.assertEqual(errors(), "")
 
             log = (Path(directory) / "kitty-config/session.log").read_text()
-            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines()]
+            self.assertEqual(log.count("waited for the previous save"), 1)
+            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines() if " in " in line]
             self.assertEqual(entries, [
-                "close,tabs: written", *["tabs: unchanged"] * 4,
+                "close,tabs: written", *["tabs: unchanged"] * 4, "resize: unchanged", "focus: written",
+                "resize: failed: disk full", "focus,resize,retry: written", "resize: written",
                 "focus: failed: disk full", "focus,os-window-closing,retry: written",
-                "os-window-closing: failed: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "quit,resize: written"])
+                "os-window-closing: failed: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "periodic: written", "quit: written"])
 
             # Saving works without the log.
-            handler, = watcher._log.handlers
-            handler.close()
-            watcher._log.removeHandler(handler)
             Path(directory, "file").touch()
             for state in (Path(directory, "file"), "~no-such-user/state"):
                 snapshot.unlink()
-                with patch.dict(sys.modules, modules), patch.dict(os.environ, XDG_STATE_HOME=str(state)):
-                    spec.loader.exec_module(watcher)
-                self.assertIn("not logged", errors.pop())
-                watcher.on_quit(boss, None, {"confirmed": True})
+                with patch.dict(os.environ, XDG_STATE_HOME=str(state)):
+                    watcher.on_quit(boss, None, {"confirmed": True})
+                self.assertIn("not logged", errors())
                 self.assertIn("teardown", snapshot.read_text())
-            self.assertEqual(errors, [])
 
 
 if __name__ == "__main__":
