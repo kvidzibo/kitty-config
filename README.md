@@ -92,10 +92,17 @@ exist; Kitty logs a warning and opens one tab.
 - Not saved: commands and launch environment overrides (which can contain
   credentials). Restored panes open the default shell.
 - Layout, tab, pane, focus and command-completion events trigger a save after
-  0.3 seconds. A save also runs every five minutes and on Kitty's **Quit** action.
+  5 seconds. A save also runs every five minutes, on Kitty's **Quit** action, and
+  when the desktop closes the window or a signal such as SIGTERM ends Kitty while a
+  change waits to be saved. That last case wraps Kitty's internal
+  `Boss.on_os_window_closed`, which a Kitty update may break.
+- Saves are spaced out because each one blocks Kitty while it reads every process
+  on the system, about 0.2 seconds with a thousand of them. Tab bar redraws, such as
+  each frame of the working icon, do not trigger one.
 - Directory updates on command completion need Kitty shell integration.
-- Closing the last pane keeps the last nonempty snapshot. Crashes and forced
-  kills cannot trigger a final save.
+- Closing the last pane keeps the last nonempty snapshot. Crashes, forced
+  kills and the X server exiting cannot trigger a final save, so they lose up to the
+  last 5 seconds of changes.
 
 ## AI tab
 
