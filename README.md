@@ -98,14 +98,15 @@ exist; Kitty logs a warning and opens one tab.
   `Boss.on_os_window_closed`, which a Kitty update may break.
 - Reading the process list and writing the file can take seconds on a busy system, so
   other processes (`ps` and `scripts/kitty-session-write.py`) do that while Kitty keeps
-  running. Only the saves on exit block Kitty. Tab bar redraws, such as each frame of
-  the working icon, do not trigger a save.
+  running. Quitting or closing an OS window still waits until pending changes are
+  saved, as does a save for which no process can be started. Tab bar redraws, such as
+  each frame of the working icon, do not trigger a save.
 - `~/.local/state/kitty-config/session.log` lists what triggered each save, how long it
-  took, whether the file changed and how long Kitty was blocked.
+  took, whether the file changed and how long Kitty was blocked, if not all the time.
 - Directory updates on command completion need Kitty shell integration.
 - Closing the last pane keeps the last nonempty snapshot. Crashes, forced
-  kills and the X server exiting cannot trigger a final save, so they lose up to the
-  last 5 seconds of changes.
+  kills and the X server exiting cannot trigger a final save, so they lose the changes
+  of the last 5 seconds, or more if the disk was too busy to finish a save.
 
 ## AI tab
 

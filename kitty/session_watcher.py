@@ -94,8 +94,12 @@ def _finish_writing():
         return
     process, output, triggers = _writing
     _writing = None
+    start = monotonic()
+    running = process.poll() is None
     if _result(process, output) != writer["SAVED"]:
         _triggers.update(triggers, ("retry",))
+    if running:
+        writer["log"](f"waited for the previous save, blocked Kitty for {(monotonic() - start) * 1000:.0f} ms")
 
 
 def _save_now(boss):
@@ -120,18 +124,19 @@ def _save_in_background(boss):
 
     def done():
         global _pending
+        # A failed save waits for the next change, which may have come while it was running.
+        changed = bool(_triggers)
         _finish_writing()
         _pending = False
-        # Changes during the save. A failed save waits for the next change instead.
-        if _triggers and "retry" not in _triggers:
+        if changed:
             _arm(boss)
 
     def write(scan=None):
-        global _writing
+        global _pending, _writing
         resumed = monotonic()
         # Closing an OS window may have saved everything already.
         if not _triggers or _quitting or boss.shutting_down:
-            done()
+            _pending = False
             return
         try:
             # Without the list, Kitty reads the processes itself.
@@ -140,9 +145,14 @@ def _save_in_background(boss):
             blocked = (scanning - start + monotonic() - resumed) * 1000
             command = [kitty_exe(), "+launch", WRITER, str(SESSION_PATH), _names(_triggers), str(start), str(blocked)]
             _writing = *_start(command, data), frozenset(_triggers)
+        except OSError:
+            # No process can be started, so Kitty has to save itself.
+            _pending = False
+            _save_now(boss)
+            return
         except Exception as error:
+            _pending = False
             _failed(error, start)
-            done()
             return
         _triggers.clear()
         _when_done(_writing[0], done)

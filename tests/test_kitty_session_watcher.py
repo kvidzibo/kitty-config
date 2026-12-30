@@ -137,6 +137,29 @@ class KittySessionWatcherTests(unittest.TestCase):
             save()
             self.assertIn("changed", snapshot.read_text())
 
+            # So does one while a save fails.
+            watcher.on_resize(boss, None, {})
+            full.touch()
+            layout[0] = "new_tab lost"
+            timers.pop()(None)
+            while watcher._writing is None:
+                poll()
+            layout[0] = "new_tab newer"
+            watcher.on_focus_change(boss, None, {})
+            while polls:
+                poll()
+            full.unlink()
+            self.assertIn("disk full", errors())
+            save()
+            self.assertIn("newer", snapshot.read_text())
+
+            # Kitty saves by itself when it cannot start a process.
+            layout[0] = "new_tab alone"
+            watcher.on_resize(boss, None, {})
+            with patch.object(watcher.subprocess, "Popen", side_effect=OSError(11, "no processes")):
+                save()
+            self.assertIn("alone", snapshot.read_text())
+
             # The window closes before the timer fires: save the whole layout first, but not
             # what is left of it while its panes close.
             watcher.on_load(boss, {})
@@ -196,9 +219,11 @@ class KittySessionWatcherTests(unittest.TestCase):
             self.assertEqual(errors(), "")
 
             log = (Path(directory) / "kitty-config/session.log").read_text()
-            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines()]
+            self.assertEqual(log.count("waited for the previous save"), 1)
+            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines() if " in " in line]
             self.assertEqual(entries, [
                 "close,tabs: written", *["tabs: unchanged"] * 4, "resize: unchanged", "focus: written",
+                "resize: failed: disk full", "focus,resize,retry: written", "resize: written",
                 "focus: failed: disk full", "focus,os-window-closing,retry: written",
                 "os-window-closing: failed: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "periodic: written", "quit: written"])
 
