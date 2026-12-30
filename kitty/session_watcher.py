@@ -1,9 +1,14 @@
 """Save shell-only sessions after layout changes and before Kitty's Quit action."""
+import logging
+import os
 import runpy
 from functools import wraps
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from time import perf_counter
 
 from kitty.boss import Boss
+from kitty.child import cached_process_data
 from kitty.config import atomic_save
 from kitty.constants import config_dir
 from kitty.fast_data_types import add_timer
@@ -17,34 +22,61 @@ SESSION_PATH = Path(config_dir) / "main.session"
 # seconds share one. Only quitting and closing an OS window save sooner.
 DELAY = 5
 _pending = False
-# A change waits for that save. Closing an OS window does not count: see on_load().
-_unsaved = False
+# What the next save is for. Panes that close with their OS window do not need one: see on_load().
+_triggers = set()
+CLOSING = "os-window-closing"
 _tabs = None
 _quitting = False
 
 
+def _open_log():
+    log = logging.getLogger("kitty-config.session")
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    state = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "kitty-config"
+    try:
+        state.mkdir(parents=True, exist_ok=True)
+        # At most two files of 200 kB, about 5,000 saves.
+        handler = RotatingFileHandler(state / "session.log", maxBytes=200_000, backupCount=1)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        log.addHandler(handler)
+    except OSError as error:
+        log_error(f"Kitty session saves are not logged: {error}")
+    return log
+
+
+_log = _open_log()
+
+
 def _save(boss):
-    global _unsaved
     if boss.shutting_down:
         return
+    start = perf_counter()
+    result = "unchanged"
     try:
-        session = sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH))))
+        # Without the cache, Kitty reads every process again for each pane.
+        with cached_process_data():
+            session = sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH))))
         # Preserve the last usable layout when the final pane/window is closed.
-        if (any(line.split(maxsplit=1)[:1] == ["launch"] for line in session.splitlines())
-                and not (SESSION_PATH.exists() and SESSION_PATH.read_text() == session)):
+        if not any(line.split(maxsplit=1)[:1] == ["launch"] for line in session.splitlines()):
+            result = "kept, no panes left"
+        elif not SESSION_PATH.exists() or SESSION_PATH.read_text() != session:
             atomic_save(session.encode(), str(SESSION_PATH))
-        # After a failure, closing the window tries again.
-        _unsaved = False
+            result = "written"
     except Exception as error:
         log_error(f"Kitty session save failed: {error}")
+        result = f"failed: {error!r}"
+    _log.info("%s: %s in %.0f ms", ",".join(sorted(_triggers)), result, (perf_counter() - start) * 1000)
+    # After a failure, closing the window tries again.
+    if not result.startswith("failed"):
+        _triggers.clear()
 
 
-def _schedule(boss, window, data):
-    global _pending, _unsaved
+def _schedule(boss, trigger):
+    global _pending
     if _quitting or boss.shutting_down:
         return
-    if data.get("reason") not in ("os_window", "quit"):
-        _unsaved = True
+    _triggers.add(trigger)
     if _pending:
         return
     _pending = True
@@ -52,16 +84,24 @@ def _schedule(boss, window, data):
     def save_after_update(timer_id):
         global _pending
         _pending = False
-        if not _quitting:
+        # Closing an OS window may have saved everything already.
+        if _triggers and not _quitting:
             _save(boss)
 
     # Coalesce bursts and let removals/moves finish updating the layout first.
     add_timer(save_after_update, DELAY, False)
 
 
-on_resize = _schedule
-on_close = _schedule
-on_focus_change = _schedule
+def on_resize(boss, window, data):
+    _schedule(boss, "resize")
+
+
+def on_close(boss, window, data):
+    _schedule(boss, CLOSING if data.get("reason") in ("os_window", "quit") else "close")
+
+
+def on_focus_change(boss, window, data):
+    _schedule(boss, "focus")
 
 
 def on_tab_bar_dirty(boss, window, data):
@@ -71,12 +111,12 @@ def on_tab_bar_dirty(boss, window, data):
             for manager in boss.all_tab_managers]
     if tabs != _tabs:
         _tabs = tabs
-        _schedule(boss, window, data)
+        _schedule(boss, "tabs")
 
 
 def on_cmd_startstop(boss, window, data):
     if not data["is_start"]:
-        _schedule(boss, window, data)
+        _schedule(boss, "command")
 
 
 def on_load(boss, data):
@@ -88,7 +128,8 @@ def on_load(boss, data):
 
     @wraps(original)
     def on_os_window_closed(self, *args, **kwargs):
-        if _unsaved and not _quitting:
+        if _triggers - {CLOSING} and not _quitting:
+            _triggers.add(CLOSING)
             _save(self)
         return original(self, *args, **kwargs)
 
@@ -99,6 +140,7 @@ def on_load(boss, data):
 def on_quit(boss, window, data):
     global _quitting
     if data["confirmed"]:
+        _triggers.add("quit")
         _save(boss)
         # Do not replace the complete snapshot with teardown's shrinking layout.
         _quitting = True

@@ -1,4 +1,6 @@
+from contextlib import contextmanager
 import importlib.util
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
@@ -18,8 +20,21 @@ class KittySessionWatcherTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             modules = {name: ModuleType(name) for name in (
-                "kitty", "kitty.boss", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.utils"
+                "kitty", "kitty.boss", "kitty.child", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.utils"
             )}
+            cached = []
+
+            @contextmanager
+            def cached_process_data():
+                cached.append(True)
+                yield
+                cached.pop()
+
+            def serialize(path):
+                self.assertTrue(cached, "each pane would read every process again")
+                return layout
+
+            modules["kitty.child"].cached_process_data = cached_process_data
             closed = []
             modules["kitty.boss"].Boss = Boss = type("Boss", (), {
                 "on_os_window_closed": lambda self, os_window_id: closed.append(os_window_id)})
@@ -30,12 +45,13 @@ class KittySessionWatcherTests(unittest.TestCase):
             path = Path(__file__).resolve().parents[1] / "kitty/session_watcher.py"
             spec = importlib.util.spec_from_file_location("session_watcher", path)
             watcher = importlib.util.module_from_spec(spec)
-            with patch.dict(sys.modules, modules):
+            with patch.dict(sys.modules, modules), patch.dict(os.environ, XDG_STATE_HOME=directory):
                 spec.loader.exec_module(watcher)
+            self.addCleanup(lambda: [handler.close() for handler in watcher._log.handlers])
 
             layout = ["new_tab project", "cd /tmp", "launch bash", "launch bash"]
             boss = Boss()
-            boss.shutting_down, boss.serialize_state_as_session = False, lambda path: layout
+            boss.shutting_down, boss.serialize_state_as_session = False, serialize
             tabs = [SimpleNamespace(id=1, name="project"), SimpleNamespace(id=2, name="")]
             manager = SimpleNamespace(tabs=tabs, active_tab=tabs[0])
             boss.all_tab_managers = [manager]
@@ -96,6 +112,13 @@ class KittySessionWatcherTests(unittest.TestCase):
             timers.pop()(None)
             self.assertEqual(snapshot.read_text(), saved)
             self.assertEqual(errors, [])
+
+            log = (Path(directory) / "kitty-config/session.log").read_text()
+            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines()]
+            self.assertEqual(entries, [
+                "close,tabs: written", *["tabs: unchanged"] * 4,
+                "focus: failed: OSError('disk full')", "focus,os-window-closing: written",
+                "os-window-closing: written", "close: kept, no panes left", "quit,resize: written"])
 
 
 if __name__ == "__main__":

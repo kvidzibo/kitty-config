@@ -97,8 +97,10 @@ exist; Kitty logs a warning and opens one tab.
   change waits to be saved. That last case wraps Kitty's internal
   `Boss.on_os_window_closed`, which a Kitty update may break.
 - Saves are spaced out because each one blocks Kitty while it reads every process
-  on the system, about 0.2 seconds with a thousand of them. Tab bar redraws, such as
-  each frame of the working icon, do not trigger one.
+  on the system. Tab bar redraws, such as each frame of the working icon, do not
+  trigger one.
+- `~/.local/state/kitty-config/session.log` lists what triggered each of these saves,
+  how long it took and whether the file changed. The five-minute saves are not in it.
 - Directory updates on command completion need Kitty shell integration.
 - Closing the last pane keeps the last nonempty snapshot. Crashes, forced
   kills and the X server exiting cannot trigger a final save, so they lose up to the
