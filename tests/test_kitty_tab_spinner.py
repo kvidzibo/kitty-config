@@ -473,7 +473,12 @@ class IndicatorTest(unittest.TestCase):
 
             # Title breaks ties within a tag, including after a reload and a rename.
             self.assertEqual(choose("Title", "Secondary"), [9, 3, 5, 2, 1, 4, 6])
+            # Selecting the same key reverses only that level, even across reloads.
+            self.assertEqual(choose("Title", "Secondary"), [9, 3, 2, 5, 1, 4, 6])
+            self.assertEqual(choose("Tag"), [9, 6, 4, 1, 2, 5, 3])
             loaded = runpy.run_path(path)
+            self.assertEqual(choose("Title", "Secondary"), [9, 6, 4, 1, 5, 2, 3])
+            self.assertEqual(choose("Tag"), [9, 3, 5, 2, 1, 4, 6])
             tabs[2].effective_title = "[Kitty] beta"
             self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
             choose("None", "Secondary")
