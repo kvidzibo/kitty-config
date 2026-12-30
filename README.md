@@ -197,9 +197,13 @@ summary. Its click handling wraps Kitty's internal
 `TabManager.handle_tab_bar_mouse`, which a Kitty update may break too.
 
 Choose a **Primary sort** to order tabs and an optional **Secondary sort** to
-break ties. For example, choose Tag then Title to alphabetize tabs within each
-project. Choose None to remove the secondary sort, or Manual to turn off both.
-Changes apply immediately, including as tabs open, change status or get renamed:
+break ties. Click an active sort again or press Enter on it to switch between
+**↑ Ascending** and **↓ Descending**. For example, choose Tag ↑ and Opened ↓
+to list projects alphabetically with the newest tabs first in each project.
+Choose None to remove the secondary sort, or Manual to turn off both.
+
+Changes apply immediately, including as tabs open, change status or get renamed.
+The default directions are:
 
 | Order | Tabs |
 |---|---|
@@ -212,7 +216,7 @@ Changes apply immediately, including as tabs open, change status or get renamed:
 An `[AI]` tab in first place stays there. Tabs tied on both keys keep their
 order, so you can still move them among themselves. With Status at either level,
 a change in the active tab's own status moves it only once you leave it. Choosing
-Manual does not restore your previous order. Both choices are saved in
+Manual does not restore your previous order. Both keys and directions are saved in
 `~/.config/kitty/settings.json`; an existing single sort stays in effect as the
 primary sort.
 

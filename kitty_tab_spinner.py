@@ -207,7 +207,6 @@ def status_key(tab):
 
 # Tabs with equal keys keep their order, so you can still arrange those by hand.
 SORTS = {
-    "manual": lambda tab: 0,
     "tag": tag_key,
     "status": status_key,
     "title": lambda tab: split_title(tab.effective_title)[1].casefold(),
@@ -216,25 +215,27 @@ SORTS = {
 
 
 def valid_sort(value):
-    """A single order as before, or two distinct automatic orders like 'tag,title'."""
+    """Manual or up to two distinct orders, e.g. 'tag,opened:desc'."""
     if not isinstance(value, str):
         return False
-    primary, separator, secondary = value.partition(",")
-    if not separator:
-        return primary in SORTS
-    return (primary in SORTS and secondary in SORTS and primary != secondary
-            and "manual" not in (primary, secondary))
+    if value == "manual":
+        return True
+    keys = [part.removesuffix(":desc") for part in value.split(",")]
+    return len(keys) == len(set(keys)) <= 2 and all(key in SORTS for key in keys)
 
 
 def sorted_tabs(manager):
     """The tabs in the chosen order; an [AI] tab in first place stays there."""
     tabs = manager.tabs
-    primary, _, secondary = SETTINGS["sort_tabs"].partition(",")
-    if primary == "manual":
+    order = SETTINGS["sort_tabs"]
+    if order == "manual":
         return tabs
     pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
-    first, second = SORTS[primary], SORTS[secondary or "manual"]
-    return tabs[:pinned] + sorted(tabs[pinned:], key=lambda tab: (first(tab), second(tab)))
+    rest = tabs[pinned:]
+    # Stable sorts, secondary first, let each key have its own direction.
+    for part in reversed(order.split(",")):
+        rest.sort(key=SORTS[part.removesuffix(":desc")], reverse=part.endswith(":desc"))
+    return tabs[:pinned] + rest
 
 
 def sort_tabs(manager):
