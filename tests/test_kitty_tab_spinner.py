@@ -1,5 +1,6 @@
 from base64 import b64decode
 import importlib.util
+from itertools import count
 from pathlib import Path
 import re
 import runpy
@@ -32,6 +33,7 @@ class IndicatorTest(unittest.TestCase):
         native.wcswidth = lambda text: sum(1 + (east_asian_width(c) == "W") for c in text)
         native.get_options = lambda: options
         native.add_timer = lambda *args: timers.append(args)
+        native.remove_timer = lambda _: None
         progress = ModuleType("kitty.progress")
         progress.ProgressState = SimpleNamespace(indeterminate=object(), paused=object())
         with patch.dict(sys.modules, {"kitty": ModuleType("kitty"),
@@ -242,6 +244,88 @@ class IndicatorTest(unittest.TestCase):
             other.user_vars["pinote_pr"] = "unknown"
             self.assertIn("<dim>#42 <dark>", module.draw_title(data))
 
+    def test_one_timer_animates_every_tab(self):
+        states = SimpleNamespace(indeterminate=object(), paused=object())
+        now, ids, timers, redraws, frames = 0.01, count(1), {}, [], []
+
+        class AnimatedTab(Tab):
+            tab_manager_ref = staticmethod(lambda: None)
+
+            def mark_tab_bar_dirty(self):
+                redraws.append(now)
+
+        def add_timer(callback, delay, repeats):
+            self.assertFalse(repeats)
+            timers[timer := next(ids)] = callback, now + delay
+            return timer
+
+        native = ModuleType("kitty.fast_data_types")
+        native.get_boss = native.get_options = native.wcswidth = None
+        native.add_timer, native.remove_timer = add_timer, timers.pop
+        progress = ModuleType("kitty.progress")
+        progress.ProgressState = states
+        path = str(Path(__file__).resolve().parents[1] / "kitty_tab_spinner.py")
+
+        def load():
+            loaded = runpy.run_path(path, run_name="animation")
+            loaded["draw_status"].__globals__["monotonic"] = lambda: now
+            return loaded
+
+        with patch.dict(sys.modules, {"kitty": ModuleType("kitty"),
+                                      "kitty.fast_data_types": native, "kitty.progress": progress}):
+            loaded, reloaded = load(), load()
+        data = {"tab_id": 1, "fmt": SimpleNamespace(
+            fg=SimpleNamespace(_e5c07b="", _61afef="", _98c379="", tab=""))}
+        tabs = [AnimatedTab([SimpleNamespace(progress=SimpleNamespace(state=states.indeterminate),
+                                             title="shell", user_vars={})]) for _ in range(6)]
+
+        def draw():
+            frames.append([loaded["draw_status"](data, tab) for tab in tabs])
+            self.assertLessEqual(len(timers), 1)
+
+        def run(seconds):
+            """Fire the timers due, drawing once after each as Kitty does; return the frames."""
+            nonlocal now
+            start, end = len(frames), now + seconds
+            while timers and min(due for _, due in timers.values()) <= end:
+                timer = min(timers, key=lambda timer: timers[timer][1])
+                callback, now = timers.pop(timer)
+                redraws.clear()
+                callback(timer)
+                if redraws:
+                    draw()
+            now = end
+            return frames[start:]
+
+        # Six working tabs share eight redraws a second, each with the next frame.
+        draw()
+        shown = run(2)
+        self.assertEqual([icons[0][0] for icons in shown], [*loaded["FRAMES"], *loaded["FRAMES"]][1:17])
+        # Clocks alone need two; a tab that starts working does not wait for the clock's hand.
+        for tab in tabs:
+            tab[0].progress.state = states.paused
+        draw()
+        run(0.5)  # Including the last pie frame, already due.
+        self.assertEqual(len(run(2)), 4)
+        tabs[0][0].progress.state = states.indeterminate
+        draw()
+        self.assertEqual(len(run(1)), 8)
+        # Codex redraws the tab bar itself, and other icons do not move.
+        for tab in tabs:
+            tab[0].progress.state = None
+        tabs[0][0].title = "codex ⠋ Working | project"
+        draw()
+        self.assertLessEqual(len(run(1)), 1)
+        self.assertIn(frames[-1][0][0], loaded["FRAMES"])
+        self.assertEqual(timers, {})
+        # After a config reload, only the new copy's timer goes on.
+        tabs[0][0].progress.state = states.indeterminate
+        draw()
+        loaded = reloaded
+        self.assertLessEqual(len(run(1)), 9)
+        self.assertEqual(len(run(1)), 8)
+        self.assertEqual(len(timers), 1)
+
     def test_summary_follows_tab_status_across_reloads(self):
         busy = object()
         window = SimpleNamespace(progress=SimpleNamespace(state=busy), title="shell", user_vars={})
@@ -257,6 +341,7 @@ class IndicatorTest(unittest.TestCase):
         native.get_options = lambda: SimpleNamespace(tab_title_max_lines=3)
         native.wcswidth = len
         native.add_timer = lambda callback, *_: timers.append(callback)
+        native.remove_timer = lambda _: None
         progress = ModuleType("kitty.progress")
         progress.ProgressState = SimpleNamespace(indeterminate=busy, paused=object())
         utils = ModuleType("kitty.utils")
@@ -399,6 +484,7 @@ class IndicatorTest(unittest.TestCase):
         native.get_boss, native.get_options, native.wcswidth = lambda: boss, None, len
         native.GLFW_MOUSE_BUTTON_LEFT, native.GLFW_PRESS = 0, 1
         native.add_timer = lambda callback, *_: timers.append(callback)
+        native.remove_timer = lambda _: None
         native.Color = Mock()
         modules["kittens.tui.handler"].Handler = Handler
         loop = modules["kittens.tui.loop"].Loop = Mock()
