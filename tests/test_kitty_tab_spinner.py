@@ -389,7 +389,8 @@ class IndicatorTest(unittest.TestCase):
         native.add_timer = lambda callback, *_: timers.append(callback)
         native.Color = Mock()
         modules["kittens.tui.handler"].Handler = Handler
-        modules["kittens.tui.loop"].Loop, modules["kittens.tui.loop"].MouseButton = None, SimpleNamespace(LEFT=1)
+        loop = modules["kittens.tui.loop"].Loop = Mock()
+        modules["kittens.tui.loop"].MouseButton = SimpleNamespace(LEFT=1)
         modules["kittens.tui.operations"].MouseTracking = Mock()
         modules["kittens.tui.operations"].styled = lambda text, bg=None, **_: f">{text}" if bg else text
         modules["kitty.progress"].ProgressState = None
@@ -402,6 +403,13 @@ class IndicatorTest(unittest.TestCase):
             modules["kitty.constants"].config_dir = directory
             loaded = runpy.run_path(path)
             kitten = runpy.run_path(str(Path(path).parent / "scripts/kitty-settings.py"))
+            # Kitty's runner supplies just the script name for a direct launch.
+            with patch("sys.stdin", Mock(isatty=lambda: True)), patch("builtins.print") as output, \
+                    patch("builtins.input") as prompt:
+                kitten["main"](["scripts/kitty-settings.py"])
+                output.assert_called_once_with("Open Kitty settings from the gear in the tab sidebar.")
+                prompt.assert_called_once_with("Press Enter to close.")
+            loop.assert_not_called()
 
             def order():
                 self.assertEqual(manager.active_tab.id, active)
