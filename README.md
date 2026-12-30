@@ -190,6 +190,10 @@ of a top-bar title:
   conflicts, amber for pending, green for passing, purple for merged, grey
   for closed or while there is no current status.
 
+One timer in Kitty animates the pies and clocks of all tabs, so a program only has
+to report progress when it changes, and again within a minute: Kitty clears a
+silent status after 60 seconds. Codex's title changes animate its pie.
+
 In the sidebar, a leading `[project]` tag starts the status line. The tab's
 Pinote task ID (`pinote_task` user variable) sits left of the icon as `#123`, in
 the icon's colour; grey without a current status. The total time agents have

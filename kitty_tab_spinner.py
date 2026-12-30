@@ -8,9 +8,9 @@ from pathlib import Path
 import re
 import runpy
 from time import monotonic
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
-from kitty.fast_data_types import add_timer, get_boss, get_options, wcswidth
+from kitty.fast_data_types import add_timer, get_boss, get_options, remove_timer, wcswidth
 from kitty.progress import ProgressState
 
 # A pie that fills clockwise, then empties clockwise. Filling: Material Design
@@ -51,6 +51,9 @@ SETTINGS_ICON = "\ueb51"
 SETTINGS_WIDTH = 3
 # Each tab's current icon as (frames, colour); idle tabs have none.
 ICONS = WeakKeyDictionary()
+# Tabs to redraw at the next frame, and the one timer for it as (ID, due time).
+ANIMATED = WeakSet()
+NEXT_FRAME = None
 # The summary's order; statuses that look the same are counted together.
 SUMMARY = [(FRAMES, "_e5c07b"), (JOB_FRAMES, "_61afef"), (DONE_ICON, "_98c379"),
            *((PR_ICON, color) for color in dict.fromkeys(PR_COLORS.values()))]
@@ -137,8 +140,8 @@ def draw_status(data, tab):
     """Update the tab's state; return its fixed-width icon."""
     manager = tab.tab_manager_ref()
     active = manager is not None and manager.active_tab is tab
-    busy = any(window.progress.state is ProgressState.indeterminate
-               or CODEX_WORKING.match(window.title) for window in tab)
+    reported = any(window.progress.state is ProgressState.indeterminate for window in tab)
+    busy = reported or any(CODEX_WORKING.match(window.title) for window in tab)
     # The agent is done, but a job it started is still running.
     waiting = any(window.progress.state is ProgressState.paused for window in tab)
     previous = STATES.get(tab)
@@ -152,10 +155,14 @@ def draw_status(data, tab):
         STATES[tab] = "working"
         symbol = FRAMES
         color = "_e5c07b"
+        # Codex's title changes already redraw its frames.
+        if reported:
+            animate(tab, 8, now)
     elif waiting:
         STATES[tab] = "waiting"
         symbol = JOB_FRAMES
         color = "_61afef"
+        animate(tab, 2, now)
     else:
         if previous in ("working", "waiting"):
             if active:
@@ -190,6 +197,32 @@ def draw_status(data, tab):
     ICONS[tab] = symbol, color
     fg = data["fmt"].fg
     return f"{getattr(fg, color)}{frame(symbol, now)}{fg.tab} "
+
+
+def animate(tab, rate, now):
+    """Redraw the tab bar at the icon's next frame, `rate` of which start each second.
+
+    That redraw asks for the following frame, so the timer stops when no icon is animated, and
+    after a config reload, which stops drawing with this copy of the file.
+    """
+    global NEXT_FRAME
+    ANIMATED.add(tab)
+    due = (int(now * rate) + 1) / rate
+    if NEXT_FRAME is not None:
+        timer, current = NEXT_FRAME
+        if current <= due:
+            return
+        remove_timer(timer)
+
+    def redraw(_timer_id):
+        global NEXT_FRAME
+        NEXT_FRAME = None
+        tabs = list(ANIMATED)
+        ANIMATED.clear()
+        for animated in tabs:
+            animated.mark_tab_bar_dirty()
+
+    NEXT_FRAME = add_timer(redraw, due - now, False), due
 
 
 def frame(symbol, now):
