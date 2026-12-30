@@ -96,11 +96,12 @@ exist; Kitty logs a warning and opens one tab.
   when the desktop closes the window or a signal such as SIGTERM ends Kitty while a
   change waits to be saved. That last case wraps Kitty's internal
   `Boss.on_os_window_closed`, which a Kitty update may break.
-- Saves are spaced out because each one blocks Kitty while it reads every process
-  on the system. Tab bar redraws, such as each frame of the working icon, do not
-  trigger one.
-- `~/.local/state/kitty-config/session.log` lists what triggered each of these saves,
-  how long it took and whether the file changed. The five-minute saves are not in it.
+- Reading the process list and writing the file can take seconds on a busy system, so
+  other processes (`ps` and `scripts/kitty-session-write.py`) do that while Kitty keeps
+  running. Only the saves on exit block Kitty. Tab bar redraws, such as each frame of
+  the working icon, do not trigger a save.
+- `~/.local/state/kitty-config/session.log` lists what triggered each save, how long it
+  took, whether the file changed and how long Kitty was blocked.
 - Directory updates on command completion need Kitty shell integration.
 - Closing the last pane keeps the last nonempty snapshot. Crashes, forced
   kills and the X server exiting cannot trigger a final save, so they lose up to the
