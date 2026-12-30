@@ -166,7 +166,8 @@ For a coloured diff, link the output of
 | **Alt+click** | Open and focus the preview tab |
 | **Ctrl+click** (also with Alt or Shift) | Open the tab in the background |
 | **Shift+click** (also with Alt) | Open in a separate preview-only window, reused for later previews |
-| **Middle-click** | Paste the selection, even when an application captures the mouse |
+| **Middle-click** | Paste the selection, or the clipboard when an application captures the mouse |
+| **Shift+middle-click** | Paste the selection, even when an application captures the mouse |
 
 `kitty.conf` adds `~/.config/kitty/scripts` to `exe_search_path`, so launch
 commands find the preview helpers by name.
