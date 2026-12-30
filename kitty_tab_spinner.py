@@ -20,7 +20,7 @@ from kitty.progress import ProgressState
 FRAMES = "".join(map(chr, [*range(0xF0A9E, 0xF0AA6), *range(0x100006, 0xFFFFF, -1)]))
 # Codex's native title refreshes its spinner while the TUI is working.
 CODEX_WORKING = re.compile(r"^codex [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working(?: \||$)")
-# Values: working, unread completion, or expiry time for an active completion.
+# Values: working, waiting for a job, unread completion, or expiry time for an active completion.
 STATES = WeakKeyDictionary()
 # Finished working seconds, and when the current run started (None when idle).
 WORKED = WeakKeyDictionary()
@@ -33,6 +33,9 @@ TASK = re.compile(r"[0-9]{1,7}")
 PR_ICON = "\U000f02a2"
 # Material Design bold check, as large as the git logo, which ✓ cannot be.
 DONE_ICON = "\U000f0e1e"
+# Clocks from one to twelve, as large as the pie. Each face lasts half a second, so the
+# hand moves far slower than the pie.
+JOB_FRAMES = "".join(chr(code) * 4 for code in range(0xF144B, 0xF1457))
 PR_COLORS = {
     "failing": "_e06c75",
     "pending": "_e5c07b",
@@ -49,10 +52,10 @@ SETTINGS_WIDTH = 3
 # Each tab's current icon as (frames, colour); idle tabs have none.
 ICONS = WeakKeyDictionary()
 # The summary's order; statuses that look the same are counted together.
-SUMMARY = [(FRAMES, "_e5c07b"), (DONE_ICON, "_98c379"),
+SUMMARY = [(FRAMES, "_e5c07b"), (JOB_FRAMES, "_61afef"), (DONE_ICON, "_98c379"),
            *((PR_ICON, color) for color in dict.fromkeys(PR_COLORS.values()))]
-# Sorting by status puts what needs you first, so working tabs follow the others.
-STATUS_ORDER = [*SUMMARY[1:], SUMMARY[0]]
+# Sorting by status puts what needs you first, so running jobs and working tabs follow the others.
+STATUS_ORDER = [*SUMMARY[2:], SUMMARY[1], SUMMARY[0]]
 # Each tab's place in that order.
 RANKS = WeakKeyDictionary()
 # The title of the tab that kitty/ai_tab_watcher.py keeps first.
@@ -136,6 +139,8 @@ def draw_status(data, tab):
     active = manager is not None and manager.active_tab is tab
     busy = any(window.progress.state is ProgressState.indeterminate
                or CODEX_WORKING.match(window.title) for window in tab)
+    # The agent is done, but a job it started is still running.
+    waiting = any(window.progress.state is ProgressState.paused for window in tab)
     previous = STATES.get(tab)
     now = monotonic()
     total, started = WORKED.get(tab, (0, None))
@@ -147,8 +152,12 @@ def draw_status(data, tab):
         STATES[tab] = "working"
         symbol = FRAMES
         color = "_e5c07b"
+    elif waiting:
+        STATES[tab] = "waiting"
+        symbol = JOB_FRAMES
+        color = "_61afef"
     else:
-        if previous == "working":
+        if previous in ("working", "waiting"):
             if active:
                 STATES[tab] = now + 2
                 tab_id = data["tab_id"]

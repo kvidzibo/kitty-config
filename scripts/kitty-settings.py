@@ -13,13 +13,13 @@ from kitty.fast_data_types import Color
 SORTS = [
     ("manual", "Manual", "Your own order"),
     ("tag", "Tag", "Projects from A to Z"),
-    ("status", "Status", "Finished, PRs, working, the rest"),
+    ("status", "Status", "Finished, PRs, jobs, working, the rest"),
     ("title", "Title", "A to Z, ignoring the tag"),
     ("opened", "Opened", "Oldest first"),
 ]
 DESCENDING = {
     "tag": "Untagged, then projects from Z to A",
-    "status": "No icon, working, PRs, finished",
+    "status": "No icon, working, jobs, PRs, finished",
     "title": "Z to A, ignoring the tag",
     "opened": "Newest first",
 }
