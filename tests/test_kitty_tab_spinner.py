@@ -428,7 +428,7 @@ class IndicatorTest(unittest.TestCase):
             clicked.handle_tab_bar_mouse(6, 380, 0, 0, 1)  # Above it.
             self.assertEqual((len(clicks), opened), (3, []))
             clicked.handle_tab_bar_mouse(34, 400, 0, 0, 1)
-            self.assertEqual(opened, [("scripts/kitty-settings.py", ["manual"], clicked.pane)])
+            self.assertEqual(opened, [("scripts/kitty-settings.py", ["manual", "alerts,ai"], clicked.pane)])
             self.assertEqual(overlay.watchers.on_set_user_var, [loaded["on_setting"]])
             boss.all_windows.append(overlay)
             clicked.active_window = overlay
@@ -443,13 +443,13 @@ class IndicatorTest(unittest.TestCase):
 
     def test_tabs_stay_in_the_chosen_order(self):
         class Tab:
-            active_window, task = None, None
+            active_window, task, alerts = None, None, None
 
             def __init__(self, id, title):
                 self.id, self.name, self.effective_title = id, title, title
 
             def __iter__(self):
-                return iter([SimpleNamespace(user_vars={"pinote_task": self.task})])
+                return iter([SimpleNamespace(user_vars={"pinote_task": self.task, "pinote_alerts": self.alerts})])
 
             def tab_manager_ref(self):
                 return manager
@@ -530,7 +530,7 @@ class IndicatorTest(unittest.TestCase):
 
             def choose(label, group="Primary"):
                 """Go down to a choice, then click it where the settings window shows it."""
-                window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"])
+                window = kitten["Settings"](loaded["SETTINGS"]["sort_tabs"], ",".join(loaded["SETTINGS"]["pinned_tabs"]))
                 window.draw()
                 for _ in range(20):
                     rows = written[-1].split("\r\n")
@@ -614,10 +614,32 @@ class IndicatorTest(unittest.TestCase):
             choose("None", "Secondary")
             tabs[2].effective_title = "[Kitty] gamma"
             self.assertEqual(draw(), [9, 3, 2, 5, 1, 4, 6])
+
+            # Pinote's alerts tab stays pinned next to [AI], in the order chosen in the settings.
+            tabs[4].alerts = "1:2259"
+            self.assertEqual(draw(), [4, 9, 3, 2, 5, 1, 6])
+            window = kitten["Settings"]("tag", "alerts,ai")
+            window.draw()
+            for name, pinned in (("ai", [9, 4]), ("ai", [9, 4]), ("alerts", [4, 9]), ("ai", [9, 4])):
+                written.clear()
+                window.choose(("Pinned", name))
+                for value in re.findall("SetUserVar=pinned_tabs=(.+)\a", "".join(written)):
+                    loaded["on_setting"](boss, None, {"key": "pinned_tabs", "value": b64decode(value).decode()})
+                self.assertEqual(order(), [*pinned, 3, 2, 5, 1, 6])
+            for value in ("ai", "ai,ai", None):
+                loaded["on_setting"](boss, None, {"key": "pinned_tabs", "value": value})
+            loaded = runpy.run_path(path)
+            self.assertEqual(draw(), [9, 4, 3, 2, 5, 1, 6])
+            self.assertEqual(choose("Manual"), [9, 4, 3, 2, 5, 1, 6])
+            # The variable goes when Pinote's Pi quits; other values do not pin a tab.
+            tabs[4].alerts, tabs[1].alerts = "x", "0"
+            self.assertEqual(draw(), [9, 1, 4, 3, 2, 5, 6])
             self.assertEqual(errors, [])
+            Path(directory, "settings.json").write_text('{"sort_tabs": "tag", "pinned_tabs": ["ai"]}')
+            self.assertEqual(runpy.run_path(path)["SETTINGS"], {"sort_tabs": "tag", "pinned_tabs": ["alerts", "ai"]})
             Path(directory, "settings.json").write_text("[")
-            self.assertEqual(runpy.run_path(path)["SETTINGS"], {"sort_tabs": "manual"})
-            self.assertEqual(len(errors), 1)
+            self.assertEqual(runpy.run_path(path)["SETTINGS"], {"sort_tabs": "manual", "pinned_tabs": ["alerts", "ai"]})
+            self.assertEqual(len(errors), 2)
 
 
 if __name__ == "__main__":

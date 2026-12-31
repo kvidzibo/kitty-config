@@ -13,6 +13,9 @@ class Tab:
         Tab.ids += 1
         self.id, self.name, self.cwd = Tab.ids, name, cwd
 
+    def __iter__(self):
+        return iter([SimpleNamespace(user_vars={"pinote_alerts": "0"} if self.name == "alerts" else {})])
+
     def set_title(self, title):
         self.name = title
 
@@ -84,6 +87,16 @@ class KittyAiTabWatcherTests(unittest.TestCase):
         manager = Manager("one", "[AI]")
         self.update((1, manager))
         self.assertEqual(manager.names, ["[AI]", "one"])
+
+    def test_only_pinotes_alerts_tab_may_precede_it(self):
+        manager = Manager("alerts", "one", "[AI]")
+        self.update((1, manager))
+        self.assertEqual(manager.names, ["alerts", "[AI]", "one"])
+        self.update((1, manager))
+        self.assertEqual(manager.names, ["alerts", "[AI]", "one"])
+        manager.tabs[0].name = "ended"
+        self.update((1, manager))
+        self.assertEqual(manager.names, ["[AI]", "ended", "one"])
 
     def test_leaves_other_windows_and_quitting_alone(self):
         main, other = Manager("one"), Manager("preview")
