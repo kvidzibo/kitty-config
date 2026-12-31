@@ -209,7 +209,7 @@ seconds or more; shorter ones, such as for compaction, continue the turn. It
 refreshes when Kitty redraws the tab bar, about once a second while Pi works.
 
 The tab of Pinote's alert session (`pinote_alerts` user variable, from pi-note
-0.151.0) shows a robot, unless its name has a `[tag]`, and `+2` while two more
+0.152.0) shows a robot, unless its name has a `[tag]`, and `+2` while two more
 alerts are queued. Its task ID is the one whose alert is in work. Pinote's
 **Alert tab name** setting names the tab; `[AI]` is taken, so a tab with that name
 is not pinned as the alerts tab.
