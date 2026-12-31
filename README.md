@@ -110,12 +110,14 @@ exist; Kitty logs a warning and opens one tab.
 
 ## AI tab
 
-The main (first) OS window always starts with an `[AI]` tab in `~/AI`. If you
-close, rename or move it, Kitty reopens it, or restores its name and place. Closing
-it when no other tab is left closes the window. Snapshots save all its panes in that
-directory, even if their shells moved elsewhere. Change `AI_TITLE` and `AI_DIRECTORY`
-in `scripts/kitty-session-shells.py` for another name or directory; an already saved
-tab moves to a new directory on the second restart.
+The main (first) OS window always starts with an `[AI]` tab in `~/AI`. If you close,
+rename or move it, Kitty reopens it, or restores its name and place. In the sidebar,
+Pinote's alerts tab can come before it (see [Agent status
+indicator](#agent-status-indicator)). Closing it when no other tab is left closes the
+window. Snapshots save all its panes in that directory, even if their shells moved
+elsewhere. Change `AI_TITLE` and `AI_DIRECTORY` in `scripts/kitty-session-shells.py` for
+another name or directory; an already saved tab moves to a new directory on the second
+restart.
 
 ## Keys
 
@@ -206,6 +208,12 @@ runs and grey when it stops. It restarts when work resumes after a pause of five
 seconds or more; shorter ones, such as for compaction, continue the turn. It
 refreshes when Kitty redraws the tab bar, about once a second while Pi works.
 
+The tab of Pinote's alert session (`pinote_alerts` user variable, from pi-note
+0.152.0) shows a robot, unless its name has a `[tag]`, and `+2` while two more
+alerts are queued. Its task ID is the one whose alert is in work. Pinote's
+**Alert tab name** setting names the tab; `[AI]` is taken, so a tab with that name
+is not pinned as the alerts tab.
+
 The sidebar's last line counts your open tabs, then the tabs showing each icon.
 Tabs without an icon count only towards the total. The summary hides when the
 tabs need its space. Kitty has no sidebar footer, so `kitty_tab_spinner.py`
@@ -236,11 +244,13 @@ The default directions are:
 | **Added** | Oldest Pinote task first, by task ID, then tabs without one |
 | **Waiting** | Agent stopped longest ago first, then tabs where it works or never ran |
 
-An `[AI]` tab in first place stays there. Tabs tied on both keys keep their
-order, so you can still move them among themselves. With Status or Waiting at
+The sorts leave out the **Pinned tabs**: the [`[AI]` tab](#ai-tab) and the tab of
+[Pinote's alert session](https://github.com/kvidzibo/pinote/blob/main/docs/electron.md#alert-session)
+while that is open. They stay on top, also with Manual. Choose one to move it up;
+the alerts tab comes first by default. Tabs tied on both keys keep their order, so you can still move them among themselves. With Status or Waiting at
 either level, the active tab's own changes move it only once you leave it. Choosing
-Manual does not restore your previous order. Both keys and directions are saved in
-`~/.config/kitty/settings.json`; an existing single sort stays in effect as the
+Manual does not restore your previous order. The pinned order, both keys and
+directions are saved in `~/.config/kitty/settings.json`; an existing single sort stays in effect as the
 primary sort.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`

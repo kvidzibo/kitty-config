@@ -1,4 +1,4 @@
-"""Keep an [AI] tab first in the main OS window: reopen, rename and move it back."""
+"""Keep an [AI] tab at the top of the main OS window: reopen, rename and move it back."""
 import runpy
 from pathlib import Path
 
@@ -9,6 +9,7 @@ _session = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "scripts/kitty-session-shells.py")
 )
 TITLE, DIRECTORY = _session["AI_TITLE"], _session["AI_DIRECTORY"]
+alerts = _session["alerts"]
 _pending = False
 _window_id = _tab_id = None
 
@@ -33,9 +34,11 @@ def _ensure(boss):
     if tab.name != TITLE:
         tab.set_title(TITLE)
     index = manager.tabs.index(tab)
-    if index:
+    # Pinote's alerts tab may precede it: kitty_tab_spinner.py puts the two in the chosen order.
+    first = next(i for i, other in enumerate(manager.tabs) if other is tab or not alerts(other))
+    if index != first:
         # Step by step, so the other tabs keep their order.
-        for i in range(index, 0, -1):
+        for i in range(index, first, -1):
             manager.swap_tabs(i, i - 1)
         manager.set_active_tab(active)
 

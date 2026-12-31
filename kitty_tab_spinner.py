@@ -66,11 +66,13 @@ SUMMARY = [(FRAMES, "_e5c07b"), (JOB_FRAMES, "_61afef"), (DONE_ICON, "_98c379"),
 STATUS_ORDER = [*SUMMARY[2:], SUMMARY[1], SUMMARY[0]]
 # Each tab's place in that order, and when its agent stopped, as last used for sorting.
 RANKS = WeakKeyDictionary()
-# The title of the tab that kitty/ai_tab_watcher.py keeps first.
-AI_TITLE = runpy.run_path(
-    str(Path(__file__).resolve().parent / "scripts/kitty-session-shells.py"))["AI_TITLE"]
+# The title of the tab that kitty/ai_tab_watcher.py keeps at the top, and what Pinote's alerts tab reports.
+_session = runpy.run_path(str(Path(__file__).resolve().parent / "scripts/kitty-session-shells.py"))
+AI_TITLE, alerts = _session["AI_TITLE"], _session["alerts"]
+# Material Design robot: the alerts tab without a "[tag]" of its own.
+ALERTS_ICON = "\U000f06a9"
 # The settings window's choices.
-SETTINGS = {"sort_tabs": "manual"}
+SETTINGS = {"sort_tabs": "manual", "pinned_tabs": ["alerts", "ai"]}
 
 
 def draw_title(data):
@@ -85,6 +87,10 @@ def draw_title(data):
     time = worked_time(tab)
     tag, rest = split_title(title)
     task = task_id(tab)
+    if (alert := alerts(tab)) is not None:
+        queued, working = alert
+        tag = (tag or f"{ALERTS_ICON} ") + (f" +{queued}" if int(queued) else "")
+        task = f"#{working}" if working else ""
     task_width = len(task) + 1 if task else 0
     width = wcswidth(time)
     fmt = data["fmt"]
@@ -283,18 +289,30 @@ def valid_sort(value):
     return len(keys) == len(set(keys)) <= 2 and all(key in SORTS for key in keys)
 
 
+def valid_pinned(value):
+    """Both pinned tabs, in either order."""
+    return value in (["alerts", "ai"], ["ai", "alerts"])
+
+
 def sorted_tabs(manager):
-    """The tabs in the chosen order; an [AI] tab in first place stays there."""
-    tabs = manager.tabs
+    """The pinned tabs, then the others, each in the chosen order."""
+    rest = list(manager.tabs)
+    pinned = {}
+    alerts_tab = next((tab for tab in rest if alerts(tab)), None)
+    if alerts_tab is not None:
+        rest.remove(alerts_tab)
+        pinned["alerts"] = alerts_tab
+    # Only at the top, where kitty/ai_tab_watcher.py keeps it: any other tab can have this name.
+    # As there, further alerts tabs do not count.
+    ai_tab = next((tab for tab in rest if not alerts(tab)), None)
+    if ai_tab is not None and ai_tab.name == AI_TITLE:
+        rest.remove(ai_tab)
+        pinned["ai"] = ai_tab
     order = SETTINGS["sort_tabs"]
-    if order == "manual":
-        return tabs
-    pinned = 1 if tabs and tabs[0].name == AI_TITLE else 0
-    rest = tabs[pinned:]
     # Stable sorts, secondary first, let each key have its own direction.
-    for part in reversed(order.split(",")):
+    for part in reversed(order.split(",") if order != "manual" else []):
         rest.sort(key=SORTS[part.removesuffix(":desc")], reverse=part.endswith(":desc"))
-    return tabs[:pinned] + rest
+    return [pinned[name] for name in SETTINGS["pinned_tabs"] if name in pinned] + rest
 
 
 def sort_tabs(manager):
@@ -402,6 +420,9 @@ def on_settings_button(bar, x, y):
             and (y - geometry.top) // bar.cell_height == bar.screen.lines - 1)
 
 
+VALID = {"sort_tabs": valid_sort, "pinned_tabs": valid_pinned}
+
+
 def settings_path():
     from kitty.constants import config_dir
 
@@ -412,10 +433,14 @@ def load_settings():
     from kitty.utils import log_error
 
     try:
-        sort = json.loads(settings_path().read_text())["sort_tabs"]
-        if not valid_sort(sort):
-            raise ValueError(f"unknown sort_tabs {sort!r}")
-        SETTINGS["sort_tabs"] = sort
+        saved = json.loads(settings_path().read_text())
+        for key, valid in VALID.items():
+            if key not in saved:
+                continue  # Never chosen, or saved before this setting existed.
+            if valid(saved[key]):
+                SETTINGS[key] = saved[key]
+            else:
+                log_error(f"Ignoring the saved {key}: {saved[key]!r}")
     except FileNotFoundError:
         pass  # Nothing chosen yet.
     except Exception as error:
@@ -426,10 +451,12 @@ def on_setting(boss, _window, data):
     """Apply and save a choice, which the settings window sends as a user variable."""
     from kitty.config import atomic_save
 
-    sort = data["value"]
-    if data["key"] != "sort_tabs" or not valid_sort(sort):
+    key, value = data["key"], data["value"]
+    if key == "pinned_tabs":
+        value = (value or "").split(",")
+    if key not in VALID or not VALID[key](value):
         return
-    SETTINGS["sort_tabs"] = sort
+    SETTINGS[key] = value
     RANKS.clear()
     for manager in boss.all_tab_managers:
         sort_tabs(manager)
@@ -453,7 +480,7 @@ def toggle_settings(manager):
     if window is None or getattr(window, "is_kitty_settings", False):
         return
     overlay = get_boss().run_kitten_with_metadata(
-        "scripts/kitty-settings.py", [SETTINGS["sort_tabs"]], window=window)
+        "scripts/kitty-settings.py", [SETTINGS["sort_tabs"], ",".join(SETTINGS["pinned_tabs"])], window=window)
     if overlay is not None:
         overlay.is_kitty_settings = True
         # Watch this window only, so that no other program can change the settings.
@@ -488,7 +515,7 @@ def install_settings_button():
 
 def on_set_user_var(boss, window, data):
     """Global watcher: Kitty does not redraw the tab bar when a user variable changes."""
-    if data.get("key") in ("pinote_pr", "pinote_task"):
+    if data.get("key") in ("pinote_pr", "pinote_task", "pinote_alerts"):
         tab = window.tabref()
         if tab is not None:
             tab.mark_tab_bar_dirty()
