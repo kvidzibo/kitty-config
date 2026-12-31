@@ -183,7 +183,7 @@ class IndicatorTest(unittest.TestCase):
                 self.assertEqual(draw(17), [])
                 self.assertEqual(draw(10, shown=4), [])
             module.get_boss = lambda: boss
-            # The tag and total working time share the icon's line.
+            # The tag and the turn's working time share the icon's line.
             other.user_vars.clear()
             window.user_vars.clear()
             fg._e5c07b, fg._7d8592, fg._98c379 = "<amber>", "<dim>", ""
@@ -207,12 +207,20 @@ class IndicatorTest(unittest.TestCase):
             self.assertRegex(module.draw_title(data), r"^\[kitty\] {9}<amber><i>12:05</i> <amber>[^ ] \nfix tabs$")
             window.progress.state = other.progress.state = None
             module.draw_title(data)
-            # Idle time does not count; the next run adds to the total.
-            clock.return_value = 5000
+            # Idle time does not count. A short pause continues the turn.
+            clock.return_value += 4
             self.assertEqual(module.draw_title(data), "[kitty]         <dim><i>12:05</i>   \nfix tabs")
             window.progress.state = progress.ProgressState.indeterminate
             module.draw_title(data)
-            clock.return_value = 5000 + 53 * 60
+            clock.return_value += 5
+            window.progress.state = None
+            self.assertIn("<i>12:10</i>", module.draw_title(data))
+            # After a longer one, the next turn starts from zero.
+            clock.return_value = 5000
+            self.assertIn("<i>12:10</i>", module.draw_title(data))
+            window.progress.state = progress.ProgressState.indeterminate
+            self.assertNotIn("<i>", module.draw_title(data))
+            clock.return_value = 5000 + 65 * 60 + 5
             window.progress.state = None
             module.draw_title(data)
             clock.return_value = 9000

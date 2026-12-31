@@ -198,12 +198,13 @@ silent status after 60 seconds. Codex's title changes animate its pie.
 
 In the sidebar, a leading `[project]` tag starts the status line. The tab's
 Pinote task ID (`pinote_task` user variable) sits left of the icon as `#123`, in
-the icon's colour; grey without a current status. The total time agents have
-worked in the tab sits left of the ID, and the rest of the title goes below. In
+the icon's colour; grey without a current status. The time agents have worked in
+the latest turn sits left of the ID, and the rest of the title goes below. In
 the top bar the ID follows the icon, then the rest, on one line. The time counts
 while the pie shows, in italics as `0:01`, `12:05` or `1:24:05`, amber while it
-runs and grey when it stops. It refreshes when Kitty redraws the tab bar, about
-once a second while Pi works.
+runs and grey when it stops. It restarts when work resumes after a pause of five
+seconds or more; shorter ones, such as for compaction, continue the turn. It
+refreshes when Kitty redraws the tab bar, about once a second while Pi works.
 
 The sidebar's last line counts your open tabs, then the tabs showing each icon.
 Tabs without an icon count only towards the total. The summary hides when the
