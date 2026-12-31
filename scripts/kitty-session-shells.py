@@ -53,7 +53,7 @@ def sanitize(text: str) -> str:
                     if token.partition("=")[2] in ("overlay", "overlay-main"):
                         kept.append(token)
                 elif token.startswith("--var=pinote_alerts="):
-                    next_top = top and not ai_tab
+                    next_top = top and not ai_tab and bool(ALERTS.fullmatch(token.split("=", 2)[2]))
                 elif not token.startswith("--"):
                     break
             line = shlex.join(kept)

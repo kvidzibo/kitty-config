@@ -64,7 +64,7 @@ class KittySessionShellsTests(unittest.TestCase):
         alerts = first.replace("launch", "launch --var=pinote_alerts=0")
         self.assertEqual(kitty_session_shells.sanitize(alerts + ai),
                          first + f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\n")
-        for before in (first, alerts + "new_os_window\n"):
+        for before in (first, alerts + "new_os_window\n", alerts.replace("alerts=0", "alerts=x")):
             self.assertTrue(kitty_session_shells.sanitize(before + ai).endswith(ai))
 
 
