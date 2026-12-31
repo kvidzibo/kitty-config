@@ -22,8 +22,11 @@ FRAMES = "".join(map(chr, [*range(0xF0A9E, 0xF0AA6), *range(0x100006, 0xFFFFF, -
 CODEX_WORKING = re.compile(r"^codex [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working(?: \||$)")
 # Values: working, waiting for a job, unread completion, or expiry time for an active completion.
 STATES = WeakKeyDictionary()
-# Finished working seconds, and when the current run started (None when idle).
+# The turn's finished working seconds, and when its current run started (None when idle).
 WORKED = WeakKeyDictionary()
+# Pi stops briefly within a turn, to compact or before a retry. Work resumed within this many
+# seconds continues the turn.
+TURN_GAP = 5
 # When the agent last stopped; missing while it works and before its first run.
 STOPPED = WeakKeyDictionary()
 # A leading "[project]" tag, shown on the status line.
@@ -125,7 +128,7 @@ def task_id(tab):
 
 
 def worked_time(tab):
-    """Total working time as 0:01, 12:05 or 1:24:05; empty under a second."""
+    """The latest turn's working time as 0:01, 12:05 or 1:24:05; empty under a second."""
     total, started = WORKED.get(tab, (0, None))
     if started is not None:
         total += monotonic() - started
@@ -150,8 +153,9 @@ def draw_status(data, tab):
     now = monotonic()
     total, started = WORKED.get(tab, (0, None))
     if busy and started is None:
-        WORKED[tab] = total, now
-        STOPPED.pop(tab, None)
+        stopped = STOPPED.pop(tab, None)
+        same_turn = stopped is not None and now - stopped < TURN_GAP
+        WORKED[tab] = total if same_turn else 0, now
     elif not busy and started is not None:
         WORKED[tab] = total + now - started, None
         STOPPED[tab] = now
