@@ -303,8 +303,11 @@ def sorted_tabs(manager):
         rest.remove(alerts_tab)
         pinned["alerts"] = alerts_tab
     # Only at the top, where kitty/ai_tab_watcher.py keeps it: any other tab can have this name.
-    if rest and rest[0].name == AI_TITLE:
-        pinned["ai"] = rest.pop(0)
+    # As there, further alerts tabs do not count.
+    ai_tab = next((tab for tab in rest if not alerts(tab)), None)
+    if ai_tab is not None and ai_tab.name == AI_TITLE:
+        rest.remove(ai_tab)
+        pinned["ai"] = ai_tab
     order = SETTINGS["sort_tabs"]
     # Stable sorts, secondary first, let each key have its own direction.
     for part in reversed(order.split(",") if order != "manual" else []):

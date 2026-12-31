@@ -60,11 +60,12 @@ class KittySessionShellsTests(unittest.TestCase):
             f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\nlaunch\n" + others,
         )
         # Pinote's alerts tab can come first.
-        alerts = "new_tab Pinote alerts\ncd /tmp\nlaunch\n"
-        self.assertEqual(
-            kitty_session_shells.sanitize(alerts + "new_tab [AI]\ncd /tmp\nlaunch\n"),
-            alerts + f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\n",
-        )
+        first, ai = "new_tab work\ncd /tmp\nlaunch\n", "new_tab [AI]\ncd /tmp\nlaunch\n"
+        alerts = first.replace("launch", "launch --var=pinote_alerts=0")
+        self.assertEqual(kitty_session_shells.sanitize(alerts + ai),
+                         first + f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\n")
+        for before in (first, alerts + "new_os_window\n"):
+            self.assertTrue(kitty_session_shells.sanitize(before + ai).endswith(ai))
 
 
 if __name__ == "__main__":

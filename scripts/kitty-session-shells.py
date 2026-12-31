@@ -13,6 +13,8 @@ ALERTS = re.compile(r"([0-9]{1,3})(?::([0-9]{1,7}))?")
 
 def alerts(tab):
     """(queued alerts, task in work or None) of Pinote's alert session; None for other tabs."""
+    if tab.name == AI_TITLE:
+        return None  # That one has its own place, whatever runs in it.
     for window in tab:
         match = ALERTS.fullmatch(window.user_vars.get("pinote_alerts") or "")
         if match:
@@ -22,15 +24,16 @@ def alerts(tab):
 
 def sanitize(text: str) -> str:
     lines = []
-    tabs = 0
-    ai_tab = ai_seen = False
+    ai_tab = False
+    # Whether this tab, and the next one, has nothing but Pinote's alerts tab before it.
+    top, next_top = False, True
     for line in text.splitlines():
         if line.startswith("new_tab"):
-            tabs += 1
-            # Only at the top, where just Pinote's alerts tab can precede it: one detached
-            # to another window is ordinary.
-            ai_tab = tabs <= 2 and not ai_seen and line.removeprefix("new_tab").strip() == AI_TITLE
-            ai_seen = ai_seen or ai_tab
+            top, next_top = next_top, False
+            # Only at the top: one detached to another window is ordinary.
+            ai_tab = top and line.removeprefix("new_tab").strip() == AI_TITLE
+        elif line.startswith("new_os_window"):
+            next_top = False
         elif ai_tab and line.startswith("cd "):
             # Restore this tab in its own directory, wherever its shells went.
             line = f"cd {AI_DIRECTORY}"
@@ -49,6 +52,8 @@ def sanitize(text: str) -> str:
                 elif token.startswith("--type="):
                     if token.partition("=")[2] in ("overlay", "overlay-main"):
                         kept.append(token)
+                elif token.startswith("--var=pinote_alerts="):
+                    next_top = top and not ai_tab
                 elif not token.startswith("--"):
                     break
             line = shlex.join(kept)

@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 class Tab(list):
     __hash__ = object.__hash__
-    active_window = None
+    active_window, name = None, ""
 
 
 class IndicatorTest(unittest.TestCase):
@@ -633,6 +633,12 @@ class IndicatorTest(unittest.TestCase):
             self.assertEqual(choose("Manual"), [9, 4, 3, 2, 5, 1, 6])
             # The variable goes when Pinote's Pi quits; other values do not pin a tab.
             tabs[4].alerts, tabs[1].alerts = "x", "0"
+            self.assertEqual(draw(), [9, 1, 4, 3, 2, 5, 6])
+            # Only one is pinned, and [AI] keeps its place behind two or with an alert session of its own.
+            tabs[4].alerts = tabs[9].alerts = "0"
+            top = [tabs[1], tabs[4], tabs[9]]
+            manager.tabs[:] = [*top, *(tab for tab in manager.tabs if tab not in top)]
+            manager.active_index = 3
             self.assertEqual(draw(), [9, 1, 4, 3, 2, 5, 6])
             self.assertEqual(errors, [])
             Path(directory, "settings.json").write_text('{"sort_tabs": "tag", "pinned_tabs": ["ai"]}')
