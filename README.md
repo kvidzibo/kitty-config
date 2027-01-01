@@ -249,8 +249,14 @@ The sorts leave out the **Pinned tabs**: the [`[AI]` tab](#ai-tab) and the tab o
 while that is open. They stay on top, also with Manual. Choose one to move it up;
 the alerts tab comes first by default. Tabs tied on both keys keep their order, so you can still move them among themselves. With Status or Waiting at
 either level, the active tab's own changes move it only once you leave it. Choosing
-Manual does not restore your previous order. The pinned order, both keys and
-directions are saved in `~/.config/kitty/settings.json`; an existing single sort stays in effect as the
+Manual does not restore your previous order.
+
+Turn on **Questions on top** to keep tabs whose name ends in `?` directly below
+the pinned tabs, also with Manual. The chosen sort still orders them among
+themselves. It is off by default.
+
+The pinned order, Questions on top, both keys and directions are saved in
+`~/.config/kitty/settings.json`; an existing single sort stays in effect as the
 primary sort.
 
 Completion bells mark the pane for attention. For Codex CLI, set under `[tui]`
