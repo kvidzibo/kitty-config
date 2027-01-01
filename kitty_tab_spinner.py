@@ -72,7 +72,7 @@ AI_TITLE, alerts = _session["AI_TITLE"], _session["alerts"]
 # Material Design robot: the alerts tab without a "[tag]" of its own.
 ALERTS_ICON = "\U000f06a9"
 # The settings window's choices.
-SETTINGS = {"sort_tabs": "manual", "pinned_tabs": ["alerts", "ai"]}
+SETTINGS = {"sort_tabs": "manual", "pinned_tabs": ["alerts", "ai"], "questions_on_top": False}
 
 
 def draw_title(data):
@@ -295,7 +295,7 @@ def valid_pinned(value):
 
 
 def sorted_tabs(manager):
-    """The pinned tabs, then the others, each in the chosen order."""
+    """The pinned tabs, then questions if chosen, then the others, each in the chosen order."""
     rest = list(manager.tabs)
     pinned = {}
     alerts_tab = next((tab for tab in rest if alerts(tab)), None)
@@ -312,6 +312,8 @@ def sorted_tabs(manager):
     # Stable sorts, secondary first, let each key have its own direction.
     for part in reversed(order.split(",") if order != "manual" else []):
         rest.sort(key=SORTS[part.removesuffix(":desc")], reverse=part.endswith(":desc"))
+    if SETTINGS["questions_on_top"]:
+        rest.sort(key=lambda tab: not tab.effective_title.rstrip().endswith("?"))
     return [pinned[name] for name in SETTINGS["pinned_tabs"] if name in pinned] + rest
 
 
@@ -420,7 +422,8 @@ def on_settings_button(bar, x, y):
             and (y - geometry.top) // bar.cell_height == bar.screen.lines - 1)
 
 
-VALID = {"sort_tabs": valid_sort, "pinned_tabs": valid_pinned}
+VALID = {"sort_tabs": valid_sort, "pinned_tabs": valid_pinned,
+         "questions_on_top": lambda value: isinstance(value, bool)}
 
 
 def settings_path():
@@ -454,6 +457,8 @@ def on_setting(boss, _window, data):
     key, value = data["key"], data["value"]
     if key == "pinned_tabs":
         value = (value or "").split(",")
+    elif key == "questions_on_top":
+        value = {"on": True, "off": False}.get(value)
     if key not in VALID or not VALID[key](value):
         return
     SETTINGS[key] = value
@@ -480,7 +485,9 @@ def toggle_settings(manager):
     if window is None or getattr(window, "is_kitty_settings", False):
         return
     overlay = get_boss().run_kitten_with_metadata(
-        "scripts/kitty-settings.py", [SETTINGS["sort_tabs"], ",".join(SETTINGS["pinned_tabs"])], window=window)
+        "scripts/kitty-settings.py",
+        [SETTINGS["sort_tabs"], ",".join(SETTINGS["pinned_tabs"]), "on" if SETTINGS["questions_on_top"] else "off"],
+        window=window)
     if overlay is not None:
         overlay.is_kitty_settings = True
         # Watch this window only, so that no other program can change the settings.

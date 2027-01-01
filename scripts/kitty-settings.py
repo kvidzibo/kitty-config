@@ -39,8 +39,9 @@ SELECTED = Color(0x34, 0x3B, 0x46)
 class Settings(Handler):
     mouse_tracking = MouseTracking.buttons_only
 
-    def __init__(self, sort, pinned):
+    def __init__(self, sort, pinned, questions):
         self.pinned = pinned.split(",")
+        self.questions = questions == "on"
         self.primary, _, self.secondary = sort.partition(",")
         self.selected = ("Primary", self.primary.removesuffix(":desc"))
 
@@ -67,6 +68,8 @@ class Settings(Handler):
         for number, name in enumerate(self.pinned, 1):
             label, detail = PINNED[name]
             add(("Pinned", name), f" {number} {label:15}{styled(detail, dim=True)} ")
+        add(("Questions", "questions"), f" [{'x' if self.questions else ' '}] Questions on top  "
+            f"{styled('Names ending in ?, below the pinned tabs', dim=True)} ")
         groups = [("Primary", self.primary, SORTS)]
         if self.primary != "manual":
             primary = self.primary.removesuffix(":desc")
@@ -100,6 +103,11 @@ class Settings(Handler):
             if index:
                 self.pinned.insert(index - 1, self.pinned.pop(index))
                 self.send("pinned_tabs", ",".join(self.pinned))
+            self.draw()
+            return
+        if group == "Questions":
+            self.questions = not self.questions
+            self.send("questions_on_top", "on" if self.questions else "off")
             self.draw()
             return
         current = self.primary if group == "Primary" else self.secondary
@@ -143,9 +151,9 @@ class Settings(Handler):
 
 
 def main(args):
-    if len(args) < 3:
+    if len(args) < 4:
         print("Open Kitty settings from the gear in the tab sidebar.")
         if sys.stdin.isatty():
             input("Press Enter to close.")
         return
-    Loop().loop(Settings(*args[1:3]))
+    Loop().loop(Settings(*args[1:4]))
