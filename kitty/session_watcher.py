@@ -78,7 +78,7 @@ def _process_groups(listing):
 def _keep_unreadable():
     """Move the file away, so that the next save cannot replace it. If that fails, so does the save."""
     global _unreadable
-    if _unreadable and SESSION_PATH.exists():
+    if _unreadable and SESSION_PATH.is_file():
         changed = strftime("%Y%m%d-%H%M%S", localtime(SESSION_PATH.stat().st_mtime))
         kept = first = SESSION_PATH.with_name(f"{SESSION_PATH.name}.invalid-{changed}")
         number = 1
@@ -249,7 +249,7 @@ def _check_restore():
     except FileNotFoundError:
         result = "no saved layout"
     except Exception as error:
-        _unreadable = SESSION_PATH.is_file()
+        _unreadable = True
         result = writer["failure"](error, "restore")
     writer["log"](f"restore: {result}")
 

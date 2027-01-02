@@ -45,7 +45,7 @@ def save(session, path, triggers, start, blocked=None):
         # Preserve the last usable layout when the final pane/window is closed.
         if not any(line.split(maxsplit=1)[:1] == ["launch"] for line in session.splitlines()):
             result = "kept, no panes left"
-        elif not path.exists() or path.read_bytes() != session.encode():
+        elif not path.exists() or path.read_text() != session:
             atomic_save(session.encode(), str(path))
             result = "written"
     except Exception as error:
