@@ -2,7 +2,6 @@
 import json
 import os
 import re
-import shlex
 
 # The permanent tab at the top, see kitty/ai_tab_watcher.py.
 AI_TITLE = "[AI]"
@@ -23,6 +22,11 @@ def alerts(tab):
 
 
 def sanitize(text: str) -> str:
+    # Kitty's own functions, because it writes arguments with line breaks as $'…', unlike shlex.
+    # Imported here, because the tab bar uses only the rest of this file.
+    from kitty.session import session_launch_line
+    from kitty.utils import shlex_split
+
     lines = []
     ai_tab = False
     # Whether this tab, and the next one, has nothing but Pinote's alerts tab before it.
@@ -38,7 +42,7 @@ def sanitize(text: str) -> str:
             # Restore this tab in its own directory, wherever its shells went.
             line = f"cd {AI_DIRECTORY}"
         if line.split(maxsplit=1)[:1] == ["launch"]:
-            tokens = shlex.split(line)
+            tokens = list(shlex_split(line, True))
             kept = ["launch"]
             # Kitty emits its layout identity first, then options, then the command.
             # Stop at the command so command arguments cannot become launch options.
@@ -56,6 +60,6 @@ def sanitize(text: str) -> str:
                     next_top = top and not ai_tab and bool(ALERTS.fullmatch(token.split("=", 2)[2]))
                 elif not token.startswith("--"):
                     break
-            line = shlex.join(kept)
+            line = session_launch_line(kept)
         lines.append(line)
     return "\n".join(lines) + "\n"

@@ -90,7 +90,8 @@ exist; Kitty logs a warning and opens one tab.
 
 - Saved: tabs, split layouts and working directories.
 - Not saved: commands and launch environment overrides (which can contain
-  credentials). Restored panes open the default shell.
+  credentials). Restored panes open the default shell. **Shift+click** previews are
+  not saved either, so closing the main window before them keeps its layout.
 - Layout, tab, pane, focus and command-completion events trigger a save after
   5 seconds. A save also runs every five minutes, on Kitty's **Quit** action, and
   when the desktop closes the window or a signal such as SIGTERM ends Kitty while a
@@ -102,11 +103,22 @@ exist; Kitty logs a warning and opens one tab.
   saved, as does a save for which no process can be started. Tab bar redraws, such as
   each frame of the working icon, do not trigger a save.
 - `~/.local/state/kitty-config/session.log` lists what triggered each save, how long it
-  took, whether the file changed and how long Kitty was blocked, if not all the time.
+  took, whether the file changed, its number of tabs and how long Kitty was blocked, if
+  not all the time. It also lists each restore, with its number of tabs or its failure.
 - Directory updates on command completion need Kitty shell integration.
 - Closing the last pane keeps the last nonempty snapshot. Crashes, forced
   kills and the X server exiting cannot trigger a final save, so they lose the changes
   of the last 5 seconds, or more if the disk was too busy to finish a save.
+
+If Kitty cannot read the file, for example after a manual edit or a Kitty update, it opens
+a tab with the error and starts with a new layout. The first save moves the unreadable file to
+`main.session.invalid-<date>-<time>`, named after its last change, and nothing deletes it. To restore it:
+
+1. Correct the line named in the error. To check the result, open it in a Kitty that does
+   not save: `kitty --session ~/.config/kitty/main.session.invalid-<date>-<time>`.
+2. Quit Kitty, because it saves its current layout on exit.
+3. From another terminal, copy the corrected file to `~/.config/kitty/main.session`.
+4. Start Kitty through the launcher.
 
 ## AI tab
 
@@ -328,12 +340,13 @@ Kitty's [remote control documentation](https://sw.kovidgoyal.net/kitty/remote-co
 ## Tests
 
 ```bash
-uv venv .venv  # once
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'
 bash tests/kitty-image-overlay.bash
 ```
 
-The tests mock Kitty's Python modules; one test also runs `kitty +runpy`.
+The tests need `kitty` on `PATH` and the system's Python 3.12 or later, but no packages.
+Python builds from uv can lack `os.memfd_create`, which the session saver uses. Most tests
+mock Kitty's Python modules; some run `kitty +runpy`.
 
 ## License
 

@@ -5,18 +5,21 @@ import subprocess
 from collections import defaultdict
 from functools import wraps
 from pathlib import Path
-from time import monotonic
+from time import localtime, monotonic, strftime
 
 from kitty.boss import Boss
 from kitty.child import cached_process_data, process_data_cache
 from kitty.constants import config_dir, kitty_exe
-from kitty.fast_data_types import add_timer
+from kitty.fast_data_types import add_timer, get_options
+from kitty.session import parse_save_as_options_spec_args, parse_session
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 WRITER = str(SCRIPTS / "kitty-session-write.py")
 sanitize = runpy.run_path(str(SCRIPTS / "kitty-session-shells.py"))["sanitize"]
 writer = runpy.run_path(WRITER)
 SESSION_PATH = Path(config_dir) / "main.session"
+# Previews cannot be restored, and must not replace the layout when only they are left open.
+PANES = "--match=not var:kitty_image_preview=1"
 # The changes of these seconds share one save. Only quitting and closing an OS window save sooner.
 DELAY = 5
 # Also save this often, for changes without an event, such as a directory changed by a program.
@@ -33,6 +36,8 @@ CLOSING = "os-window-closing"
 _writing = None
 _tabs = None
 _quitting = False
+# Whether the session file is still the one that Kitty could not read at startup.
+_unreadable = False
 
 
 def _start(command, data=b""):
@@ -70,12 +75,29 @@ def _process_groups(listing):
     return groups
 
 
+def _keep_unreadable():
+    """Move the file away, so that the next save cannot replace it. If that fails, so does the save."""
+    global _unreadable
+    if _unreadable and SESSION_PATH.is_file():
+        changed = strftime("%Y%m%d-%H%M%S", localtime(SESSION_PATH.stat().st_mtime))
+        kept = first = SESSION_PATH.with_name(f"{SESSION_PATH.name}.invalid-{changed}")
+        number = 1
+        while kept.exists():
+            number += 1
+            kept = first.with_name(f"{first.name}-{number}")
+        SESSION_PATH.rename(kept)
+        writer["log"](f"kept the unreadable layout as {kept.name}")
+    _unreadable = False
+
+
 def _snapshot(boss, groups=None):
+    _keep_unreadable()
     # With the cache, Kitty reads every process on the system once instead of for each pane, and
     # not at all when the process groups are already known.
     with cached_process_data():
         process_data_cache.cached_result = groups
-        return sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH))))
+        options, _ = parse_save_as_options_spec_args([PANES])
+        return sanitize("\n".join(boss.serialize_state_as_session(str(SESSION_PATH), options)))
 
 
 def _names(triggers):
@@ -218,12 +240,27 @@ def on_cmd_startstop(boss, window, data):
         _schedule(boss, "command")
 
 
+def _check_restore():
+    """Log how many tabs Kitty restored, or that it could not read the file."""
+    global _unreadable
+    try:
+        sessions = parse_session(SESSION_PATH.read_text(), get_options(), session_path=str(SESSION_PATH))
+        result = f"{sum(len(session.tabs) for session in sessions)} tabs"
+    except FileNotFoundError:
+        result = "no saved layout"
+    except Exception as error:
+        _unreadable = True
+        result = writer["failure"](error, "restore")
+    writer["log"](f"restore: {result}")
+
+
 def on_load(boss, data):
     # Kitty calls on_quit only for its Quit action. When the desktop closes the window or a
     # signal ends Kitty, this is the last call that still sees the whole layout.
     original = Boss.on_os_window_closed
     if getattr(original, "saves_session", False):
         return
+    _check_restore()
     add_timer(lambda _timer_id: _schedule(boss, "periodic"), PERIOD, True)
 
     @wraps(original)

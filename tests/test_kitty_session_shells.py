@@ -1,14 +1,23 @@
-import importlib.util
 import json
 import shlex
+import subprocess
 from pathlib import Path
 import unittest
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "scripts" / "kitty-session-shells.py"
-_spec = importlib.util.spec_from_file_location("kitty_session_shells", MODULE_PATH)
-kitty_session_shells = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(kitty_session_shells)
+
+
+def sanitize(session, command=()):
+    """Sanitize in Kitty's Python, after adding the line that Kitty writes for a command."""
+    return subprocess.run(["kitty", "+runpy", """
+import runpy, sys
+from kitty.session import session_launch_line
+session = sys.stdin.read()
+if sys.argv[2:]:
+    session += session_launch_line(sys.argv[2:])
+sys.stdout.write(runpy.run_path(sys.argv[1])["sanitize"](session))
+""", str(MODULE_PATH), *command], input=session, capture_output=True, text=True, check=True).stdout
 
 
 class KittySessionShellsTests(unittest.TestCase):
@@ -35,7 +44,7 @@ class KittySessionShellsTests(unittest.TestCase):
             ]
         )
 
-        sanitized = kitty_session_shells.sanitize(session)
+        sanitized = sanitize(session)
         lines = sanitized.splitlines()
 
         self.assertEqual(lines[:3], ["new_tab", "cd /tmp", 'set_layout_state "{}"'])
@@ -52,20 +61,25 @@ class KittySessionShellsTests(unittest.TestCase):
         self.assertEqual(metadata["id"], 2)
         self.assertNotIn("cmd_at_shell_startup", metadata)
 
+    def test_arguments_with_line_breaks(self):
+        # Kitty quotes these as $'…'.
+        launch = ["launch", "--cwd=/tmp/it's\na b", "sh", "-c", "read x", "sh", "Fix it\n- it doesn't work"]
+        self.assertEqual(sanitize("new_tab\n", launch), "new_tab\nlaunch $'--cwd=/tmp/it\\'s\\u000aa b'\n")
+
     def test_ai_tab_restores_in_its_own_directory(self):
         # A second tab with that name, detached to another window, is ordinary.
         others = "new_tab other\ncd /tmp\nlaunch --cwd=/usr\nnew_os_window\nnew_tab [AI]\ncd /tmp\nlaunch\n"
         self.assertEqual(
-            kitty_session_shells.sanitize("new_tab [AI]\ncd /tmp\nlaunch\nlaunch --cwd=/usr\n" + others),
+            sanitize("new_tab [AI]\ncd /tmp\nlaunch\nlaunch --cwd=/usr\n" + others),
             f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\nlaunch\n" + others,
         )
         # Pinote's alerts tab can come first.
         first, ai = "new_tab work\ncd /tmp\nlaunch\n", "new_tab [AI]\ncd /tmp\nlaunch\n"
         alerts = first.replace("launch", "launch --var=pinote_alerts=0")
-        self.assertEqual(kitty_session_shells.sanitize(alerts + ai),
+        self.assertEqual(sanitize(alerts + ai),
                          first + f"new_tab [AI]\ncd {Path.home() / "AI"}\nlaunch\n")
         for before in (first, alerts + "new_os_window\n", alerts.replace("alerts=0", "alerts=x")):
-            self.assertTrue(kitty_session_shells.sanitize(before + ai).endswith(ai))
+            self.assertTrue(sanitize(before + ai).endswith(ai))
 
 
 if __name__ == "__main__":
