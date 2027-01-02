@@ -31,8 +31,8 @@ def log(message):
     handler.close()
 
 
-def failure(error):
-    log_error(f"Kitty session save failed: {error}")
+def failure(error, action="save"):
+    log_error(f"Kitty session {action} failed: {error}")
     # Only the reason: the full error can hold paths or the whole session.
     return f"failed: {getattr(error, 'strerror', None) or type(error).__name__}"
 
@@ -45,13 +45,14 @@ def save(session, path, triggers, start, blocked=None):
         # Preserve the last usable layout when the final pane/window is closed.
         if not any(line.split(maxsplit=1)[:1] == ["launch"] for line in session.splitlines()):
             result = "kept, no panes left"
-        elif not path.exists() or path.read_text() != session:
+        elif not path.exists() or path.read_bytes() != session.encode():
             atomic_save(session.encode(), str(path))
             result = "written"
     except Exception as error:
         result = failure(error)
     note = "" if blocked is None else f", blocked Kitty for {float(blocked):.0f} ms"
-    log(f"{triggers}: {result} in {(monotonic() - float(start)) * 1000:.0f} ms{note}")
+    tabs = sum(line.startswith("new_tab") for line in session.splitlines())
+    log(f"{triggers}: {result}, {tabs} tabs in {(monotonic() - float(start)) * 1000:.0f} ms{note}")
     return not result.startswith("failed")
 
 

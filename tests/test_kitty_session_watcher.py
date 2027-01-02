@@ -2,6 +2,7 @@ from contextlib import contextmanager
 import importlib.util
 import os
 import runpy
+import shlex
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
@@ -49,7 +50,8 @@ class KittySessionWatcherTests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             modules = {name: ModuleType(name) for name in (
-                "kitty", "kitty.boss", "kitty.child", "kitty.config", "kitty.constants", "kitty.fast_data_types", "kitty.utils"
+                "kitty", "kitty.boss", "kitty.child", "kitty.config", "kitty.constants", "kitty.fast_data_types",
+                "kitty.session", "kitty.utils"
             )}
             stub = Path(directory) / "stub/kitty"
             stub.mkdir(parents=True)
@@ -77,7 +79,8 @@ class KittySessionWatcherTests(unittest.TestCase):
                 yield
                 cached.pop()
 
-            def serialize(path):
+            def serialize(path, options):
+                self.assertEqual(options, ["--match=not var:kitty_image_preview=1"])
                 self.assertTrue(cached, "each pane would read every process again")
                 groups.append(cache.cached_result)
                 return layout
@@ -89,14 +92,22 @@ class KittySessionWatcherTests(unittest.TestCase):
             modules["kitty.constants"].config_dir = directory
             modules["kitty.constants"].kitty_exe = lambda: str(executable)
             modules["kitty.fast_data_types"].add_timer = add_timer
+            modules["kitty.fast_data_types"].get_options = lambda: None
+            modules["kitty.session"].parse_save_as_options_spec_args = lambda args: (args, [])
+            modules["kitty.session"].parse_session = lambda text, options, session_path: [
+                SimpleNamespace(tabs=[line for line in text.splitlines() if line.startswith("new_tab")])]
+            modules["kitty.session"].session_launch_line = shlex.join
+            modules["kitty.utils"].shlex_split = lambda line, ansi: shlex.split(line)
             path = Path(__file__).resolve().parents[1] / "kitty/session_watcher.py"
             spec = importlib.util.spec_from_file_location("session_watcher", path)
             watcher = importlib.util.module_from_spec(spec)
             environment = patch.dict(os.environ, XDG_STATE_HOME=directory)
             environment.start()
             self.addCleanup(environment.stop)
-            with patch.dict(sys.modules, modules):
-                spec.loader.exec_module(watcher)
+            modules = patch.dict(sys.modules, modules)
+            modules.start()
+            self.addCleanup(modules.stop)
+            spec.loader.exec_module(watcher)
 
             layout = ["new_tab project", "cd /tmp", "launch bash", "launch bash"]
             boss = Boss()
@@ -165,6 +176,15 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher.on_load(boss, {})
             watcher.on_load(boss, {})
             self.assertEqual(len(periodic), 1)
+            # A file that Kitty cannot read at startup is moved, so that no save replaces it.
+            invalid = snapshot.read_bytes() + b"\xff"
+            snapshot.write_bytes(invalid)
+            watcher._check_restore()
+            watcher._check_restore()
+            kept, = Path(directory).glob("main.session.invalid-*")
+            self.assertEqual(kept.read_bytes(), invalid)
+            self.assertIn("restore failed", errors())
+            snapshot.write_bytes(invalid[:-1])
             layout[0] = "new_tab late"
             watcher.on_focus_change(boss, None, {})
             # A timed save that fails leaves the change waiting.
@@ -220,7 +240,12 @@ class KittySessionWatcherTests(unittest.TestCase):
 
             log = (Path(directory) / "kitty-config/session.log").read_text()
             self.assertEqual(log.count("waited for the previous save"), 1)
-            entries = [line.split(" ", 2)[2].rpartition(" in ")[0] for line in log.splitlines() if " in " in line]
+            self.assertEqual([line.split("restore: ")[1] for line in log.splitlines() if " restore: " in line],
+                             ["1 tabs", f"failed: UnicodeDecodeError, kept as {kept.name}", "no saved layout"])
+            self.assertIn("close,tabs: written, 1 tabs in ", log)
+            self.assertIn("close: kept, no panes left, 0 tabs in ", log)
+            entries = [line.split(" ", 2)[2].partition(" tabs in ")[0].rpartition(", ")[0]
+                       for line in log.splitlines() if " tabs in " in line]
             self.assertEqual(entries, [
                 "close,tabs: written", *["tabs: unchanged"] * 4, "resize: unchanged", "focus: written",
                 "resize: failed: disk full", "focus,resize,retry: written", "resize: written",
