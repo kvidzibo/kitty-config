@@ -111,9 +111,8 @@ exist; Kitty logs a warning and opens one tab.
   of the last 5 seconds, or more if the disk was too busy to finish a save.
 
 If Kitty cannot read the file, for example after a manual edit or a Kitty update, it opens
-a tab with the error and starts with a new layout. The unreadable file is kept next to it as
-`main.session.invalid-<date>-<time>`, with the time of its last change, and is never
-deleted. To restore it:
+a tab with the error and starts with a new layout. The first save moves the unreadable file to
+`main.session.invalid-<date>-<time>`, named after its last change, and nothing deletes it. To restore it:
 
 1. Correct the line named in the error. To check the result, open it in a Kitty that does
    not save: `kitty --session ~/.config/kitty/main.session.invalid-<date>-<time>`.

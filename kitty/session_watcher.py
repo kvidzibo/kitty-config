@@ -36,6 +36,8 @@ CLOSING = "os-window-closing"
 _writing = None
 _tabs = None
 _quitting = False
+# Whether the session file is still the one that Kitty could not read at startup.
+_unreadable = False
 
 
 def _start(command, data=b""):
@@ -73,7 +75,23 @@ def _process_groups(listing):
     return groups
 
 
+def _keep_unreadable():
+    """Move the file away, so that the next save cannot replace it. If that fails, so does the save."""
+    global _unreadable
+    if _unreadable and SESSION_PATH.exists():
+        changed = strftime("%Y%m%d-%H%M%S", localtime(SESSION_PATH.stat().st_mtime))
+        kept = first = SESSION_PATH.with_name(f"{SESSION_PATH.name}.invalid-{changed}")
+        number = 1
+        while kept.exists():
+            number += 1
+            kept = first.with_name(f"{first.name}-{number}")
+        SESSION_PATH.rename(kept)
+        writer["log"](f"kept the unreadable layout as {kept.name}")
+    _unreadable = False
+
+
 def _snapshot(boss, groups=None):
+    _keep_unreadable()
     # With the cache, Kitty reads every process on the system once instead of for each pane, and
     # not at all when the process groups are already known.
     with cached_process_data():
@@ -223,22 +241,16 @@ def on_cmd_startstop(boss, window, data):
 
 
 def _check_restore():
-    """Log how many tabs Kitty restored. Keep a file it could not read, as the next save replaces it."""
+    """Log how many tabs Kitty restored, or that it could not read the file."""
+    global _unreadable
     try:
         sessions = parse_session(SESSION_PATH.read_text(), get_options(), session_path=str(SESSION_PATH))
         result = f"{sum(len(session.tabs) for session in sessions)} tabs"
     except FileNotFoundError:
         result = "no saved layout"
     except Exception as error:
+        _unreadable = SESSION_PATH.is_file()
         result = writer["failure"](error, "restore")
-        try:
-            changed = localtime(SESSION_PATH.stat().st_mtime)
-            kept = SESSION_PATH.with_name(f"{SESSION_PATH.name}.invalid-{strftime('%Y%m%d-%H%M%S', changed)}")
-            # Moving needs no disk space.
-            SESSION_PATH.rename(kept)
-            result += f", kept as {kept.name}"
-        except OSError as problem:
-            result += f", not moved: {problem.strerror}"
     writer["log"](f"restore: {result}")
 
 

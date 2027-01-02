@@ -176,15 +176,24 @@ class KittySessionWatcherTests(unittest.TestCase):
             watcher.on_load(boss, {})
             watcher.on_load(boss, {})
             self.assertEqual(len(periodic), 1)
-            # A file that Kitty cannot read at startup is moved, so that no save replaces it.
-            invalid = snapshot.read_bytes() + b"\xff"
-            snapshot.write_bytes(invalid)
-            watcher._check_restore()
-            watcher._check_restore()
-            kept, = Path(directory).glob("main.session.invalid-*")
-            self.assertEqual(kept.read_bytes(), invalid)
-            self.assertIn("restore failed", errors())
-            snapshot.write_bytes(invalid[:-1])
+            # Saves replace a file that Kitty could not read at startup only after moving it.
+            saved = snapshot.read_bytes()
+            unreadable = [saved + b"\xff", saved + b"\xfe"]
+            for content in unreadable:
+                snapshot.write_bytes(content)
+                os.utime(snapshot, (0, 0))
+                watcher._check_restore()
+                self.assertIn("restore failed", errors())
+                watcher.on_resize(boss, None, {})
+                with patch.object(Path, "rename", side_effect=OSError(13, "denied")):
+                    save()
+                self.assertIn("denied", errors())
+                self.assertEqual(snapshot.read_bytes(), content)
+                watcher.on_resize(boss, None, {})
+                save()
+                self.assertEqual(snapshot.read_bytes(), saved)
+            kept = sorted(Path(directory).glob("main.session.invalid-*"))
+            self.assertEqual([file.read_bytes() for file in kept], unreadable)
             layout[0] = "new_tab late"
             watcher.on_focus_change(boss, None, {})
             # A timed save that fails leaves the change waiting.
@@ -241,7 +250,9 @@ class KittySessionWatcherTests(unittest.TestCase):
             log = (Path(directory) / "kitty-config/session.log").read_text()
             self.assertEqual(log.count("waited for the previous save"), 1)
             self.assertEqual([line.split("restore: ")[1] for line in log.splitlines() if " restore: " in line],
-                             ["1 tabs", f"failed: UnicodeDecodeError, kept as {kept.name}", "no saved layout"])
+                             ["1 tabs", *["failed: UnicodeDecodeError"] * 2])
+            for file in kept:
+                self.assertIn(f"kept the unreadable layout as {file.name}\n", log)
             self.assertIn("close,tabs: written, 1 tabs in ", log)
             self.assertIn("close: kept, no panes left, 0 tabs in ", log)
             entries = [line.split(" ", 2)[2].partition(" tabs in ")[0].rpartition(", ")[0]
@@ -249,6 +260,7 @@ class KittySessionWatcherTests(unittest.TestCase):
             self.assertEqual(entries, [
                 "close,tabs: written", *["tabs: unchanged"] * 4, "resize: unchanged", "focus: written",
                 "resize: failed: disk full", "focus,resize,retry: written", "resize: written",
+                *["resize,retry: written"] * 2,
                 "focus: failed: disk full", "focus,os-window-closing,retry: written",
                 "os-window-closing: failed: disk full", "os-window-closing,retry: written", "close: kept, no panes left", "periodic: written", "quit: written"])
 
